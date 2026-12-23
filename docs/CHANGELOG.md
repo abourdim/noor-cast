@@ -3,6 +3,69 @@
 All notable changes to **NoorCast** are documented here. This project follows
 [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## v0.10.15 — 2026-12-23 (your session survives F5)
+
+### Added
+- **Session restore**: sources, positions, scenes, undo history, texts, emojis,
+  stickers, stamps, pictures, drawing, tools, snapshots and the last video come
+  back after F5 or a restart. Cameras and mic reconnect by themselves; a screen
+  share keeps its place and waits for one click. 🧹 New session clears it.
+- **Real QR codes** (share window, badge card, or inside the video), offline.
+
+### Changed
+- Emojis and placed titles stay until deleted (also after a recording).
+- Updates show up on the first reload.
+- License: one commercial license for the repo and the Etsy package.
+- Privacy wording: captions / voice features use the browser's speech service.
+
+### Fixed
+- Transcript listened to the microphone instead of the recording.
+- Starting NoorCast twice opened an empty copy on another address.
+- Printables: README sheet was cut in half; quick-start footer overlapped.
+
+## v0.10.14 — 2026-12-23 (full review: ~70 fixes, 5 additions)
+
+### Added
+- **Crash recovery**: an interrupted recording is offered back at next launch.
+- **Each scene remembers its own layout**; 📌 pins a source in every scene.
+- `0` = back to the previous scene.
+- Screen stays awake while recording; the browser asks before closing the tab.
+- `tests/regressions.spec.js`: behaviour tests in a real browser.
+
+### Fixed — recording and export
+- Recording froze (picture and mic gate) while another tab was in front.
+- Trim, Silence and Reels exports had no sound.
+- Second Stop click during the outro killed the next recording.
+- "Max" quality recorded at 30 fps instead of 60; timelapse did not speed up.
+- One drawing error stopped the stage for good.
+- Time goal died after a pause; durations were wrong when stopping while paused.
+- Stream-to-disk downloaded an extra empty file and broke trim / preview.
+- Notes and subtitles of the previous take leaked into the next one.
+
+### Fixed — scenes and stage
+- After opening a saved scene, all built-in scenes stopped working.
+- With one camera, most scenes shrank it to the small circle.
+- The face cam was hidden behind a screen added after it.
+- Screens and cameras were squashed to fill their box.
+- Portrait preview was stretched; full screen hid the stage completely.
+- Round cameras could not be resized from the corners; Shift = free stretch works.
+- The first move could not be undone; the duplicate button covered the ⋮⋮ grip.
+- Saved scenes lost skin, filter, opacity, flip and crop.
+
+### Fixed — features erased by later releases
+- Whiteboard colours / thickness / eraser / clear, Spotlight, Letterbox, the
+  snapshot annotation window, the badge card, `?` cheat sheet, sticky notes and
+  timer length after reload.
+
+### Fixed — other
+- `silentRemove()` called itself: clear cache, reset badges, remove logo,
+  clear background, and saving the logo / slogan size all failed.
+- micro:bit buttons A and B worked only once per connection.
+- Voice commands "freeze" (crash), "stop", "resume", "next scene", "snapshot".
+- Scene keys on AZERTY keyboards; REC button with the keyboard.
+- First launch opened three windows on top of each other.
+- Etsy zip: links in OPEN-ME-FIRST.html were broken.
+
 ## v0.9.31 — 2026-04-18 (Loom-grade UX arc — workflow tabs, status bar, modal take, mobile, tour)
 
 Five interlocking ships (v0.9.27 → v0.9.31) restructured NoorCast around

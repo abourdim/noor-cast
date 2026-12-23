@@ -1863,7 +1863,7 @@ body.log-open .app {
      and left a huge empty area below the canvas on tall screens. */
   max-height: calc(100vh - 180px);
   /* When the max-height kicks in, keep the aspect ratio by shrinking width. */
-  max-width: calc((100vh - 180px) * 16 / 9);
+  max-width: calc((100vh - 180px) * var(--stage-ar, 1.7778));
   margin: 0 auto;
   background: #000;
   border-radius: 12px;
@@ -2195,10 +2195,10 @@ body.log-open .app {
 .tc-scene-btn:hover .tc-scene-del { opacity: 1; }
 .tc-scene-del:hover { background: #ef4444; }
 
-/* v0.7.101: quick-duplicate button (top-left, mirrors delete) */
+/* v0.7.101: quick-duplicate button (bottom-left: at top-left it covered the reorder grip) */
 .tc-scene-dup {
   position: absolute;
-  top: 2px;
+  bottom: 3px;
   left: 2px;
   width: 18px;
   height: 18px;
@@ -6181,3 +6181,48 @@ body.tc-focus .tc-stage {
   /* Remove hover-only effects that get stuck on touch devices */
   .tc-tool-btn:hover, .tc-scene-btn:hover { transform: none; }
 }
+
+/* v0.10.14: styles of the badge card (v0.7.52) and the snapshot annotator
+   (v0.7.54), lost in later releases — both showed up raw in the page */
+.tc-badge-unlock { position: fixed; right: 24px; bottom: 24px; z-index: 13000; display: none; opacity: 0; transition: opacity .3s; }
+.tc-badge-unlock.visible { opacity: 1; }
+.tc-buc-card { background: linear-gradient(180deg, color-mix(in srgb, var(--accent2, #fb923c) 15%, var(--panel, #0c1f0a)), var(--panel, #0c1f0a)); border: 3px solid var(--accent, #a3e635); border-radius: 18px; padding: 16px 26px; text-align: center; box-shadow: 0 24px 80px rgba(0, 0, 0, .7); animation: tcBucPop .5s cubic-bezier(.3, 1.6, .5, 1); max-width: 400px; }
+.tc-buc-title { font-family: var(--font-h, Righteous, sans-serif); font-size: 1rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: var(--accent, #a3e635); margin-bottom: 14px; }
+[dir="rtl"] .tc-buc-title { letter-spacing: 0; }
+.tc-buc-icon { font-size: 2.6rem; line-height: 1; margin: 4px 0 8px; }
+.tc-buc-label { font-family: var(--font-h, Righteous, sans-serif); font-size: 1.1rem; color: #fff; margin-bottom: 12px; }
+.tc-buc-btn { background: var(--accent, #a3e635); color: var(--bg, #000); border: none; padding: 10px 28px; border-radius: 10px; font-family: var(--font-h, Righteous, sans-serif); font-size: .95rem; cursor: pointer; }
+@keyframes tcBucPop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.tc-snap-annot-modal { position: fixed; inset: 0; z-index: 12800; background: rgba(0, 0, 0, .85); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.tc-snap-annot-card { background: var(--panel, #0c1f0a); border: 2px solid var(--accent, #a3e635); border-radius: 14px; max-width: min(1200px, 96vw); max-height: 92vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0, 0, 0, .7); }
+.tc-snap-annot-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px dashed rgba(255, 255, 255, .1); }
+.tc-snap-annot-title { font-family: var(--font-h, Righteous, sans-serif); font-size: 1rem; color: var(--accent, #a3e635); }
+.tc-snap-annot-close { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .15); color: #e5e7eb; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; }
+.tc-snap-annot-close:hover { background: rgba(239, 68, 68, .2); color: #fff; }
+.tc-snap-annot-body { flex: 1; padding: 16px; overflow: auto; display: flex; align-items: center; justify-content: center; min-height: 0; }
+.tc-snap-annot-body canvas { max-width: 100%; max-height: calc(92vh - 170px); border-radius: 6px; cursor: crosshair; background: #000; }
+.tc-snap-annot-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px dashed rgba(255, 255, 255, .1); }
+.tc-snap-annot-swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .2); cursor: pointer; padding: 0; }
+.tc-snap-annot-swatch.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, .4); }
+.tc-snap-annot-sep { width: 1px; height: 22px; background: rgba(255, 255, 255, .15); margin: 0 6px; }
+.tc-snap-annot-btn { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .15); color: #e5e7eb; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: .82rem; font-family: var(--font-h, Righteous, sans-serif); }
+.tc-snap-annot-btn:hover { background: rgba(255, 255, 255, .14); }
+.tc-snap-annot-save { background: var(--accent, #a3e635); color: var(--bg, #000); border-color: var(--accent, #a3e635); }
+.tc-snap-annot-save:hover { background: var(--accent, #a3e635); filter: brightness(1.1); }
+
+/* v0.10.14: width:auto collapsed the stage to 0 px in full screen */
+.app.maximized .tc-stage { width: min(100vw, calc((100vh - 230px) * var(--stage-ar, 1.7778))) !important; max-width: none !important; max-height: none !important; }
+
+/* v0.10.15: sources waiting after a reload + share window */
+.tc-waiting { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 30; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 94%; }
+.tc-waiting button { background: var(--accent, #a3e635); color: var(--bg, #000); border: none; border-radius: 10px; padding: 10px 18px; font-family: var(--font-h, Righteous, sans-serif); font-size: .9rem; cursor: pointer; box-shadow: 0 4px 18px rgba(0, 0, 0, .5); }
+.tc-qr-modal { position: fixed; inset: 0; z-index: 99990; background: rgba(0, 0, 0, .75); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.tc-qr-card { position: relative; background: var(--panel, #0c1f0a); border: 2px solid var(--accent, #a3e635); border-radius: 16px; padding: 22px; width: min(420px, 100%); max-height: 94vh; overflow: auto; text-align: center; color: var(--text, #e5e7eb); }
+.tc-qr-close { position: absolute; top: 10px; inset-inline-end: 10px; }
+.tc-qr-label { display: block; font-size: .85rem; margin-bottom: 6px; }
+.tc-qr-card #tcQrLink { width: 100%; }
+.tc-qr-view canvas { width: min(260px, 100%); border-radius: 8px; margin-top: 14px; image-rendering: pixelated; }
+.tc-qr-hint { font-size: .8rem; opacity: .75; margin: 10px 0 14px; }
+.tc-qr-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.tc-qr-actions button:disabled { opacity: .4; cursor: not-allowed; }

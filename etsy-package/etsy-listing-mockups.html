@@ -4,7 +4,15 @@
 <meta charset="UTF-8">
 <title>NoorCast Etsy Listing Mockups</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Righteous&family=Orbitron:wght@500&family=Tajawal:wght@400;500;700&display=swap');
+  /* fonts from the project, no internet needed */
+  @font-face { font-family: 'Righteous'; font-weight: 400; src: url('../fonts/righteous-400.woff2') format('woff2'); }
+  @font-face { font-family: 'Orbitron'; font-weight: 500 700; src: url('../fonts/orbitron-500-700.woff2') format('woff2'); }
+  @font-face { font-family: 'Tajawal'; font-weight: 400; src: url('../fonts/tajawal-400.woff2') format('woff2'); }
+  @font-face { font-family: 'Tajawal'; font-weight: 400; src: url('../fonts/tajawal-400-ar.woff2') format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF; }
+  @font-face { font-family: 'Tajawal'; font-weight: 500; src: url('../fonts/tajawal-500.woff2') format('woff2'); }
+  @font-face { font-family: 'Tajawal'; font-weight: 500; src: url('../fonts/tajawal-500-ar.woff2') format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF; }
+  @font-face { font-family: 'Tajawal'; font-weight: 700; src: url('../fonts/tajawal-700.woff2') format('woff2'); }
+  @font-face { font-family: 'Tajawal'; font-weight: 700; src: url('../fonts/tajawal-700-ar.woff2') format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { font-family: 'Tajawal', sans-serif; background: #111; }
 
@@ -164,7 +172,7 @@
     <div class="tagline">Multi-Camera Screen Recorder for Teachers</div>
     <div class="pills">
       <div class="pill pg">Zero Install</div>
-      <div class="pill pb">100% Local</div>
+      <div class="pill pb">No Upload</div>
       <div class="pill py">Kid-Friendly</div>
     </div>
     <div class="features-row">
@@ -185,8 +193,8 @@
 <div class="mockup m2">
   <h2>What's Included</h2>
   <div class="items">
-    <div class="item"><div class="emoji">🌐</div><div><h3>NoorCast App</h3><p>Full multi-camera recorder — opens in any browser, works offline</p></div></div>
-    <div class="item"><div class="emoji">📖</div><div><h3>Complete User Guide</h3><p>26 chapters, 1970 lines, SVG diagrams, 119 features documented</p></div></div>
+    <div class="item"><div class="emoji">🌐</div><div><h3>NoorCast App</h3><p>Full multi-camera recorder — runs in Chrome or Edge, works offline</p></div></div>
+    <div class="item"><div class="emoji">📖</div><div><h3>Complete User Guide</h3><p>31 chapters with SVG diagrams, in English, French and Arabic</p></div></div>
     <div class="item"><div class="emoji">🗺️</div><div><h3>Quick-Start Card</h3><p>A4 printable — setup in 5 steps, essential shortcuts</p></div></div>
     <div class="item"><div class="emoji">⌨️</div><div><h3>Shortcuts Cheat Sheet</h3><p>A4 landscape — laminate and stick near your screen!</p></div></div>
     <div class="item"><div class="emoji">🎨</div><div><h3>Classroom Poster</h3><p>A3 "Recording Studio Rules" — fun, printable, hang it proud</p></div></div>
@@ -208,14 +216,14 @@
     <div class="cell"><div class="emoji">🗣️</div><h4>Voice Commands</h4><p>"Record", "stop", "next scene" — hands-free</p></div>
     <div class="cell"><div class="emoji">📡</div><h4>Micro:bit BLE</h4><p>Pan/tilt servos, D-pad, LED grid, live sensors</p></div>
     <div class="cell"><div class="emoji">🏆</div><h4>Gamification</h4><p>XP bar, achievements, daily challenges, combos</p></div>
-    <div class="cell"><div class="emoji">⏮️</div><h4>Instant Replay</h4><p>Rewind last 30 seconds during recording</p></div>
-    <div class="cell"><div class="emoji">📱</div><h4>QR Sharing</h4><p>Generate QR code for quick classroom sharing</p></div>
+    <div class="cell"><div class="emoji">⏮️</div><h4>Instant Replay</h4><p>Automatic highlight reel from your recording</p></div>
+    <div class="cell"><div class="emoji">📱</div><h4>QR Sharing</h4><p>Turn any link into a QR code, even inside the video</p></div>
     <div class="cell"><div class="emoji">🎵</div><h4>Sound Pad</h4><p>Piano, drums, applause, sound effects</p></div>
     <div class="cell"><div class="emoji">🐾</div><h4>Canvas Pets</h4><p>12 animated characters walking across your video</p></div>
     <div class="cell"><div class="emoji">📝</div><h4>Teleprompter</h4><p>Scrolling script overlay while recording</p></div>
     <div class="cell"><div class="emoji">❄️</div><h4>Freeze & Laser</h4><p>Pause screen + laser pointer for annotations</p></div>
     <div class="cell"><div class="emoji">📊</div><h4>Quality Score</h4><p>Auto-rate your tutorial: audio, duration, variety</p></div>
-    <div class="cell"><div class="emoji">🔒</div><h4>100% Offline</h4><p>Works without internet after first load</p></div>
+    <div class="cell"><div class="emoji">🔒</div><h4>Works Offline</h4><p>Everything except captions and voice features</p></div>
   </div>
 </div>
 
@@ -234,12 +242,12 @@
 <!-- MOCKUP 5: Privacy -->
 <div class="mockup m5">
   <div class="shield">🛡️</div>
-  <h2>100% Private & Local</h2>
-  <div class="sub">No accounts. No cloud. No tracking. No analytics. Everything stays on YOUR device.</div>
+  <h2>Your Videos Stay Yours</h2>
+  <div class="sub">No accounts. No cloud. No tracking. No analytics. Your videos are never uploaded.</div>
   <div class="badges">
-    <div class="badge"><div class="emoji">🔒</div><h4>Zero Data</h4><p>Nothing leaves your browser. Ever.</p></div>
-    <div class="badge"><div class="emoji">📵</div><h4>Works Offline</h4><p>No internet needed after first load</p></div>
-    <div class="badge"><div class="emoji">🏫</div><h4>School Safe</h4><p>GDPR/COPPA friendly. No student data.</p></div>
+    <div class="badge"><div class="emoji">🔒</div><h4>No Upload</h4><p>Videos stay on your computer</p></div>
+    <div class="badge"><div class="emoji">📵</div><h4>Works Offline</h4><p>Optional captions and voice use the browser’s online speech service</p></div>
+    <div class="badge"><div class="emoji">🏫</div><h4>School Friendly</h4><p>We collect no student data</p></div>
     <div class="badge"><div class="emoji">💾</div><h4>Local Storage</h4><p>All settings saved in your browser</p></div>
     <div class="badge"><div class="emoji">🚫</div><h4>No Accounts</h4><p>No sign-up, no login, no email</p></div>
   </div>

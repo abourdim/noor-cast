@@ -1,28 +1,24 @@
 @echo off
 REM Launch NoorCast locally so camera/mic/BLE work (getUserMedia needs a secure context)
 setlocal
-set PORT=8765
-set URL=http://localhost:%PORT%/index.html
-
 cd /d "%~dp0"
 
-REM Open browser after a short delay so the server is up
-start "" cmd /c "timeout /t 1 /nobreak >nul & start "" "%URL%""
-
-REM Try Python 3 launcher first, then python, then node
-where py >nul 2>nul
-if %errorlevel%==0 (
-  py -3 -m http.server %PORT%
+REM start.py picks a free port, serves on this PC only and opens the browser.
+REM Each Python is test-run first: Windows ships a fake "python" that only
+REM opens the Microsoft Store.
+py -3 -c "" >nul 2>nul
+if not errorlevel 1 (
+  py -3 start.py
   goto :eof
 )
-where python >nul 2>nul
-if %errorlevel%==0 (
-  python -m http.server %PORT%
+python -c "" >nul 2>nul
+if not errorlevel 1 (
+  python start.py
   goto :eof
 )
 where npx >nul 2>nul
-if %errorlevel%==0 (
-  npx --yes http-server -p %PORT% -c-1
+if not errorlevel 1 (
+  call npx --yes http-server -a 127.0.0.1 -p 8765 -c-1 -o /index.html
   goto :eof
 )
 

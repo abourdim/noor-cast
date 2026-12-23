@@ -16,10 +16,10 @@
      8. Onboarding + wiring
    ═══════════════════════════════════════════════════════════════════ */
 
-const APP_VERSION = '0.10.13';
+const APP_VERSION = '0.10.15';
 // v0.7.19: build timestamp shown in Settings > Général > Maintenance.
 // Bump by hand on each release — there's no build step.
-const BUILD_DATE = '2026-04-18 18:00';
+const BUILD_DATE = '2026-12-23 21:30';
 const $ = (id) => document.getElementById(id);
 
 /* v0.7.180: shared helpers — use in new code to replace 284 empty catches
@@ -50,19 +50,84 @@ function silentGetJSON(key, dflt = null) {
   } catch { return dflt; }
 }
 function silentSet(key, val) {
-  try { localStorage.setItem(key, val); } catch {}
+  try { localStorage.setItem(key, val); return true; } catch { return false; }   // false = storage full
 }
 function silentSetJSON(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 // v0.9.4: codemod target — replaces `try { localStorage.removeItem(k) } catch {}`
+// v0.10.14: this called itself (infinite recursion) — clear cache, reset badges,
+// remove logo, replay tour… all crashed
 function silentRemove(key) {
-  silentRemove(key);
+  try { localStorage.removeItem(key); } catch {}
 }
 
 // Debounce helper — overlays call _savePos() on every pointermove during
 // drag. Without debounce that's a localStorage write storm on touch devices.
 // Usage: const save = debounce(fn, 200); save(); save(); ... // only last fires
+/* v0.10.14: FrameClock — requestAnimationFrame that keeps running while the
+   tab is hidden. Browsers stop rAF in background tabs, so recording another
+   tab or window froze the video (and the mic gate). While hidden AND busy
+   recording/encoding, a Web Worker timer (not throttled) drives the frames. */
+const FrameClock = {
+  _q: new Map(), _draining: null, _id: 0, _raf: 0, _worker: null, _ticking: false,
+  FPS: 30,
+  request(cb) {
+    const id = ++this._id;
+    this._q.set(id, cb);
+    if (!this._raf) this._raf = requestAnimationFrame((ts) => { this._raf = 0; this._drain(ts); });
+    return id;
+  },
+  cancel(id) {
+    this._q.delete(id);
+    if (this._draining) this._draining.delete(id);
+  },
+  _drain(ts) {
+    const q = this._q;
+    this._q = new Map();
+    this._draining = q;
+    for (const [, cb] of q) {
+      try { cb(ts); } catch (e) { this._report(e); }
+    }
+    this._draining = null;
+  },
+  _report(e) {
+    const msg = (e && e.message) || String(e);
+    if (msg === this._lastErr) return;   // one line per distinct error, not 60/s
+    this._lastErr = msg;
+    console.error('[NoorCast] frame error:', e);
+    try { log('frame error: ' + msg, 'error'); } catch {}
+  },
+  _busy() {
+    return Recorder.state !== 'idle' || Recorder._starting || Trim.encoding || SilenceTrim.encoding
+      || ReelsTrim.encoding || InstantReplay.encoding || Timelapse.encoding;
+  },
+  setup() {
+    try {
+      const code = 'onmessage=e=>setTimeout(()=>postMessage(0),e.data)';
+      const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+      this._worker = new Worker(url);
+      this._worker.onmessage = () => this._tick();
+    } catch (e) { log('background frame clock unavailable: ' + e.message, 'warn'); return; }
+    document.addEventListener('visibilitychange', () => this._wake());
+  },
+  _wake() {
+    if (!document.hidden || !this._worker || this._ticking) return;
+    this._ticking = true;
+    this._worker.postMessage(0);
+  },
+  _tick() {
+    if (!document.hidden) { this._ticking = false; return; }
+    const t0 = performance.now();
+    let wait = 250;                      // idle in background: just poll
+    if (this._busy()) {
+      this._drain(t0);
+      wait = Math.max(0, 1000 / this.FPS - (performance.now() - t0));
+    }
+    this._worker.postMessage(wait);
+  },
+};
+
 function debounce(fn, ms = 200) {
   let tid = null;
   return function (...args) {
@@ -84,6 +149,49 @@ const EventBus = {
 
 const LANG = {
   fr: {
+    // v0.10.14: keys that were used but never defined (raw key names were shown)
+    recoverAsk: "🛟 Un enregistrement interrompu a été retrouvé ({min}, {mb} Mo). Le récupérer ?\n\nOK = télécharger la vidéo · Annuler = la supprimer",
+    recoverDone: "🛟 Vidéo récupérée",
+    sceneBack: "↩ Scène précédente",
+    modeToTeacher: "Passer en mode Prof", modeToKids: "Passer en mode Enfant",
+    modeTitle: "Qui utilise NoorCast aujourd’hui ?",
+    modeSub: "Tu peux changer à tout moment dans les Réglages",
+    modeKids: "Enfant",
+    modeKidsD: "Drôle et geek. Gros boutons, sons, réglages simples.",
+    modeProf: "Prof / Pro",
+    modeProfD: "Tous les outils. Pause, marqueurs, capteurs, qualité…",
+    handleTitle: "🥷 Choisis ton pseudo de hacker",
+    handleSub: "Il s’affiche seulement dans l’appli, jamais sur tes vidéos.",
+    handleSkip: "Passer",
+    wsRestored: "💾 Session restaurée",
+    wsShare: "🖥 Repartager",
+    wsRetry: "🎥 Reconnecter",
+    wsLost: "Source en attente",
+    wsFull: "⚠ Espace du navigateur plein : la dernière vidéo ne survivra pas à un rechargement",
+    wsConfirm: "Vider la scène ? Sources, textes, dessin et dernière vidéo seront effacés. Tes réglages, scènes et logo sont conservés.",
+    wsNew: "Nouvelle session (vider la scène)",
+    qrTitle: "📱 Partager",
+    qrLink: "Lien à partager (vidéo, leçon, site…)",
+    qrHint: "Les élèves scannent ce code pour ouvrir le lien.",
+    qrEmpty: "Écris un lien pour créer le QR code",
+    qrLong: "Lien trop long (412 caractères maximum)",
+    qrSave: "⬇ QR code",
+    qrStage: "➕ Mettre dans la vidéo",
+    qrShot: "📸 Capture",
+    speechNote: "ℹ Reconnaissance vocale : Chrome envoie le son du micro à Google",
+    trNeedLive: "📝 Ce navigateur ne sait pas transcrire une vidéo. Active les sous-titres (C) avant d’enregistrer.",
+    storageFull: "Mémoire du navigateur pleine : utilisable maintenant, mais perdu au rechargement.",
+    recRetryWebm: "🔄 Passage en WebM — l'enregistrement continue",
+    recEmptyWinMp4: "⚠ Enregistrement vide — l'encodeur MP4 a échoué. Choisis WebM dans Réglages → Format.",
+    previewZoomReset: "🔍 Zoom de l'aperçu réinitialisé",
+    connected: 'connecté',
+    focusOn: '🔳 Mode focus activé',
+    focusOff: '🔳 Mode focus désactivé',
+    textStamp: 'Texte',
+    clearTexts: 'Effacer',
+    flyerTitle: 'Titre du flyer :',
+    reactBtn: 'Réagir',
+    focusMode: 'Focus',
     title: 'نُورْكَاسْت', slogan: '🎬 Lumière, caméra, ROBOT !',
     statusIdle: 'Prêt', statusRec: 'Enregistrement', statusPaused: 'Pause',
     sources: 'Sources', sourceScreen: 'Écran', sourceCam: 'Caméra', sourceMic: 'Micro',
@@ -114,7 +222,7 @@ const LANG = {
     tip_1: '💡 Appuie sur 1-9 pour changer de scène instantanément',
     tip_2: '✏️ Clique droit sur le canvas pour ajouter un texte',
     tip_3: '🎨 8 thèmes dispos dans les Paramètres ⚙️',
-    tip_4: '🎥 Jusqu\'à 3 caméras + écran + micro',
+    tip_4: '🎥 Plusieurs caméras + écran + micro',
     tip_5: '⭐ Parle fort, souris, amuse-toi !',
     tip_6: '🎯 Un tuto = préparer, enregistrer, partager',
     tip_7: '💾 Tes vidéos restent sur ton ordi, rien n\'est envoyé en ligne',
@@ -560,13 +668,13 @@ const LANG = {
     faq_q1: "Qu'est-ce que NoorCast ?",
     faq_a1: "NoorCast est un outil web pour enregistrer des tutos vidéo avec plusieurs caméras (écran + webcams + micro) directement depuis ton navigateur. Zéro install, zéro compte, tout reste chez toi.",
     faq_q2: "Comment ajouter plusieurs caméras ?",
-    faq_a2: "Dans le panneau de gauche, choisis une caméra dans la liste et clique sur « + ». Tu peux répéter pour ajouter jusqu'à 3 caméras (ex. une pour ton robot, une pour toi, une pour l'écran du micro:bit).",
+    faq_a2: "Dans le panneau de gauche, choisis une caméra dans la liste et clique sur « + ». Tu peux répéter pour ajouter plusieurs caméras (ex. une pour ton robot, une pour toi, une pour l'écran du micro:bit).",
     faq_q3: "Je peux lire les capteurs de mon micro:bit ?",
     faq_a3: "Oui ! Clique sur « 📡 Connecter micro:bit » dans le panneau de gauche. Ton navigateur va demander l'autorisation de se connecter en Bluetooth. Une fois connecté, les valeurs des capteurs (accéléromètre, luminosité, boutons) s'affichent en overlay sur ta vidéo. ⚠️ Chrome/Edge uniquement.",
     faq_q4: "Quels sont les raccourcis clavier ?",
     faq_a4: "R = Rec/Stop · P = Pause · M = Marker · 1-6 = Changer de scène · L = Laser (on/off) · F = Geler l'écran · D = Dessiner · S = Capture photo · Échap = Fermer les panneaux",
     faq_q5: "Mes vidéos sont privées ?",
-    faq_a5: "100%. Rien ne quitte ton ordi. L'enregistrement reste dans la mémoire du navigateur et se télécharge directement sur ton disque. Aucun compte, aucune analytique, aucun serveur.",
+    faq_a5: "Oui, tes vidéos ne quittent jamais ton ordi. Seule exception, désactivée par défaut : les sous-titres et commandes vocales, car Chrome envoie alors le son du micro à Google. L'enregistrement reste dans la mémoire du navigateur et se télécharge directement sur ton disque. Aucun compte, aucune analytique, aucun serveur.",
     faq_q6: "Quel format de sortie ?",
     faq_a6: "WebM (VP9 + Opus). Lisible dans VLC, Chrome, Firefox, YouTube, et Davinci Resolve. Pour convertir en MP4, utilise ffmpeg ou un outil en ligne comme cloudconvert.com.",
     faq_q7: "Le teleprompter est visible dans ma vidéo ?",
@@ -581,7 +689,7 @@ const LANG = {
     howto_6: "Utilise les touches 1-9 pour changer de scène en live. L pour laser pointer, F pour geler l'écran, D pour dessiner.",
     howto_7: "Clique ⏹ Stop. Ton tuto est téléchargé en .webm, avec les chapitres en .vtt.",
     wiki_multicam_title: "🎥 Multi-caméras",
-    wiki_multicam: "NoorCast peut afficher simultanément jusqu'à 3 caméras + 1 écran + le micro. Chaque source est une boîte déplaçable dans la scène. Tu peux définir sa forme (rectangle ou cercle), sa taille et sa position.",
+    wiki_multicam: "NoorCast peut afficher simultanément plusieurs caméras + un écran + le micro. Chaque source est une boîte déplaçable dans la scène. Tu peux définir sa forme (rectangle ou cercle), sa taille et sa position.",
     wiki_scenes_title: "🎭 Scènes",
     wiki_scenes: "Une scène est un layout : position/taille/visibilité de chaque source + textes actifs. Tu peux switcher entre les scènes pendant l'enregistrement avec les touches 1-9 ou en cliquant. Cut sec, pas de latence.",
     wiki_sensor_title: "🤖 Capteurs micro:bit",
@@ -824,6 +932,49 @@ const LANG = {
     vignetteLabel: '🎥 Effet vignette sur le canvas', vignetteIntensity: 'Intensité',
   },
   en: {
+    // v0.10.14: keys that were used but never defined (raw key names were shown)
+    recoverAsk: "🛟 An interrupted recording was found ({min}, {mb} MB). Recover it?\n\nOK = download the video · Cancel = delete it",
+    recoverDone: "🛟 Video recovered",
+    sceneBack: "↩ Previous scene",
+    modeToTeacher: "Switch to Teacher mode", modeToKids: "Switch to Kids mode",
+    modeTitle: "Who's using NoorCast today?",
+    modeSub: "Switch any time in Settings",
+    modeKids: "Kids",
+    modeKidsD: "Funny + geeky. Big buttons, sound FX, safe defaults.",
+    modeProf: "Teacher / Pro",
+    modeProfD: "Every tool unlocked. Pause, markers, sensors, quality…",
+    handleTitle: "🥷 Pick your hacker handle",
+    handleSub: "Shown only inside the app, never on your videos.",
+    handleSkip: "Skip",
+    wsRestored: "💾 Session restored",
+    wsShare: "🖥 Share again",
+    wsRetry: "🎥 Reconnect",
+    wsLost: "Source waiting",
+    wsFull: "⚠ Browser storage is full: the last video will not survive a reload",
+    wsConfirm: "Clear the stage? Sources, texts, drawing and the last video will be erased. Your settings, scenes and logo are kept.",
+    wsNew: "New session (clear the stage)",
+    qrTitle: "📱 Share",
+    qrLink: "Link to share (video, lesson, website…)",
+    qrHint: "Students scan this code to open the link.",
+    qrEmpty: "Type a link to create the QR code",
+    qrLong: "Link too long (412 characters maximum)",
+    qrSave: "⬇ QR code",
+    qrStage: "➕ Put in the video",
+    qrShot: "📸 Screenshot",
+    speechNote: "ℹ Speech recognition: Chrome sends the microphone audio to Google",
+    trNeedLive: "📝 This browser cannot transcribe a video. Turn on captions (C) before recording.",
+    storageFull: "Browser storage is full: usable now, but lost when you reload.",
+    recRetryWebm: '🔄 Switched to WebM — recording continues',
+    recEmptyWinMp4: '⚠ Recording empty — MP4 encoder failed. Switch to WebM in Settings → Format.',
+    previewZoomReset: '🔍 Preview zoom reset',
+    connected: 'connected',
+    focusOn: '🔳 Focus mode on',
+    focusOff: '🔳 Focus mode off',
+    textStamp: 'Text',
+    clearTexts: 'Clear',
+    flyerTitle: 'Flyer title:',
+    reactBtn: 'React',
+    focusMode: 'Focus',
     title: 'نُورْكَاسْت', slogan: '🎬 Lights, camera, ROBOT!',
     statusIdle: 'Ready', statusRec: 'Recording', statusPaused: 'Paused',
     sources: 'Sources', sourceScreen: 'Screen', sourceCam: 'Camera', sourceMic: 'Mic',
@@ -854,7 +1005,7 @@ const LANG = {
     tip_1: '💡 Press 1-9 to switch scenes instantly',
     tip_2: '✏️ Right-click the canvas to add a text',
     tip_3: '🎨 8 themes in Settings ⚙️',
-    tip_4: '🎥 Up to 3 cameras + screen + mic',
+    tip_4: '🎥 Several cameras + screen + mic',
     tip_5: '⭐ Speak loud, smile, have fun!',
     tip_6: '🎯 A tutorial = prepare, record, share',
     tip_7: '💾 Your videos stay on your computer',
@@ -1297,13 +1448,13 @@ const LANG = {
     faq_q1: "What is NoorCast?",
     faq_a1: "NoorCast is a web tool to record tutorial videos with multiple cameras (screen + webcams + mic) directly from your browser. Zero install, zero account, everything stays on your computer.",
     faq_q2: "How do I add multiple cameras?",
-    faq_a2: "In the left panel, pick a camera from the dropdown and click +. Repeat to add up to 3 cameras (e.g. one on your robot, one on you, one on the micro:bit screen).",
+    faq_a2: "In the left panel, pick a camera from the dropdown and click +. Repeat to add more cameras (e.g. one on your robot, one on you, one on the micro:bit screen).",
     faq_q3: "Can I read my micro:bit sensors?",
     faq_a3: "Yes! Click 📡 Connect micro:bit in the left panel. Your browser will ask for Bluetooth permission. Once connected, sensor values (accelerometer, light, buttons) appear as overlay on your video. ⚠️ Chrome/Edge only.",
     faq_q4: "What are the keyboard shortcuts?",
     faq_a4: "R = Rec/Stop · P = Pause · M = Marker · 1-6 = Switch scene · L = Laser (toggle) · F = Freeze screen · D = Draw · S = Photo snapshot · Esc = Close panels",
     faq_q5: "Are my videos private?",
-    faq_a5: "100%. Nothing leaves your computer. The recording stays in the browser memory and downloads directly to your disk. No account, no analytics, no server.",
+    faq_a5: "Yes, your videos never leave your computer. One exception, off by default: captions and voice commands, because Chrome then sends the microphone audio to Google. The recording stays in the browser memory and downloads directly to your disk. No account, no analytics, no server.",
     faq_q6: "What output format?",
     faq_a6: "WebM (VP9 + Opus). Plays in VLC, Chrome, Firefox, YouTube, and Davinci Resolve. To convert to MP4, use ffmpeg or an online tool like cloudconvert.com.",
     faq_q7: "Is the teleprompter visible in my video?",
@@ -1318,7 +1469,7 @@ const LANG = {
     howto_6: "Use keys 1-9 to switch scenes live. L for laser pointer, F to freeze the screen, D to draw.",
     howto_7: "Click ⏹ Stop. Your tutorial downloads as .webm with chapters in .vtt.",
     wiki_multicam_title: "🎥 Multi-camera",
-    wiki_multicam: "NoorCast can display up to 3 cameras + 1 screen + the mic simultaneously. Each source is a draggable box in the scene. You can set its shape (rectangle or circle), size and position.",
+    wiki_multicam: "NoorCast can display several cameras + a screen + the mic simultaneously. Each source is a draggable box in the scene. You can set its shape (rectangle or circle), size and position.",
     wiki_scenes_title: "🎭 Scenes",
     wiki_scenes: "A scene is a layout: position/size/visibility of each source + active texts. You can switch between scenes during the recording with keys 1-9 or by clicking. Hard cut, no latency.",
     wiki_sensor_title: "🤖 micro:bit sensors",
@@ -1558,6 +1709,49 @@ const LANG = {
     vignetteLabel: '🎥 Vignette effect on canvas', vignetteIntensity: 'Intensity',
   },
   ar: {
+    // v0.10.14: keys that were used but never defined (raw key names were shown)
+    recoverAsk: "🛟 تم العثور على تسجيل متقطع ({min}، {mb} ميغابايت). هل تريد استعادته؟\n\nموافق = تنزيل الفيديو · إلغاء = حذفه",
+    recoverDone: "🛟 تمت استعادة الفيديو",
+    sceneBack: "↩ المشهد السابق",
+    modeToTeacher: "التبديل إلى وضع المعلم", modeToKids: "التبديل إلى وضع الأطفال",
+    modeTitle: "من يستخدم NoorCast اليوم؟",
+    modeSub: "يمكنك التغيير في أي وقت من الإعدادات",
+    modeKids: "طفل",
+    modeKidsD: "ممتع وبسيط. أزرار كبيرة ومؤثرات صوتية.",
+    modeProf: "معلّم / محترف",
+    modeProfD: "كل الأدوات: إيقاف مؤقت، علامات، مستشعرات، جودة…",
+    handleTitle: "🥷 اختر لقبك",
+    handleSub: "يظهر داخل التطبيق فقط ولا يظهر أبداً في فيديوهاتك.",
+    handleSkip: "تخطٍّ",
+    wsRestored: "💾 تمت استعادة الجلسة",
+    wsShare: "🖥 إعادة المشاركة",
+    wsRetry: "🎥 إعادة الاتصال",
+    wsLost: "مصدر في الانتظار",
+    wsFull: "⚠ ذاكرة المتصفح ممتلئة: لن يبقى آخر فيديو بعد إعادة التحميل",
+    wsConfirm: "إفراغ المسرح؟ ستُحذف المصادر والنصوص والرسم وآخر فيديو. تبقى الإعدادات والمشاهد والشعار.",
+    wsNew: "جلسة جديدة (إفراغ المسرح)",
+    qrTitle: "📱 مشاركة",
+    qrLink: "الرابط (فيديو، درس، موقع…)",
+    qrHint: "يمسح التلاميذ هذا الرمز لفتح الرابط.",
+    qrEmpty: "اكتب رابطاً لإنشاء رمز QR",
+    qrLong: "الرابط طويل جداً (412 حرفاً كحد أقصى)",
+    qrSave: "⬇ رمز QR",
+    qrStage: "➕ إضافة إلى الفيديو",
+    qrShot: "📸 لقطة",
+    speechNote: "ℹ التعرف على الصوت: يرسل Chrome صوت الميكروفون إلى Google",
+    trNeedLive: "📝 لا يستطيع هذا المتصفح تفريغ فيديو. فعّل الترجمة الفورية (C) قبل التسجيل.",
+    storageFull: "ذاكرة المتصفح ممتلئة: يعمل الآن لكنه سيختفي عند إعادة التحميل.",
+    recRetryWebm: '🔄 تم التحويل إلى WebM — التسجيل مستمر',
+    recEmptyWinMp4: '⚠ التسجيل فارغ — فشل ترميز MP4. اختر WebM في الإعدادات ← الصيغة.',
+    previewZoomReset: '🔍 أُعيد ضبط تكبير المعاينة',
+    connected: 'متصل',
+    focusOn: '🔳 وضع التركيز مفعّل',
+    focusOff: '🔳 وضع التركيز معطّل',
+    textStamp: 'نص',
+    clearTexts: 'مسح',
+    flyerTitle: 'عنوان الملصق:',
+    reactBtn: 'تفاعل',
+    focusMode: 'تركيز',
     title: 'نُورْكَاسْت', slogan: '🎬 أضواء، كاميرا، روبوت!',
     statusIdle: 'جاهز', statusRec: 'يسجّل', statusPaused: 'إيقاف مؤقت',
     sources: 'المصادر', sourceScreen: 'الشاشة', sourceCam: 'الكاميرا', sourceMic: 'الميكروفون',
@@ -1586,7 +1780,7 @@ const LANG = {
     tip_1: '💡 اضغط 1-9 لتبديل المشاهد',
     tip_2: '✏️ انقر بالزر الأيمن لإضافة نص',
     tip_3: '🎨 8 مظاهر في الإعدادات',
-    tip_4: '🎥 حتى 3 كاميرات + شاشة + ميكروفون',
+    tip_4: '🎥 عدة كاميرات + شاشة + ميكروفون',
     tip_5: '⭐ تكلّم بصوت عالٍ!',
     tip_6: '🎯 تحضير، تسجيل، مشاركة',
     tip_7: '💾 فيديوهاتك تبقى على حاسوبك',
@@ -2017,13 +2211,13 @@ const LANG = {
     faq_q1: "ما هو NoorCast؟",
     faq_a1: "NoorCast أداة ويب لتسجيل دروس فيديو بعدة كاميرات (شاشة + كاميرات + ميكروفون) مباشرة من متصفحك. بدون تثبيت، بدون حساب، كل شيء يبقى على حاسوبك.",
     faq_q2: "كيف أضيف عدة كاميرات؟",
-    faq_a2: "في اللوحة اليسرى، اختر كاميرا من القائمة واضغط على +. يمكنك تكرار ذلك لإضافة حتى 3 كاميرات (مثلاً واحدة للروبوت، واحدة لك، وواحدة لشاشة micro:bit).",
+    faq_a2: "في اللوحة اليسرى، اختر كاميرا من القائمة واضغط على +. يمكنك تكرار ذلك لإضافة عدة كاميرات (مثلاً واحدة للروبوت، واحدة لك، وواحدة لشاشة micro:bit).",
     faq_q3: "هل يمكنني قراءة مستشعرات micro:bit؟",
     faq_a3: "نعم! اضغط على « 📡 اتصال micro:bit » في اللوحة اليسرى. سيطلب متصفحك إذن الاتصال عبر Bluetooth. بعد الاتصال، تظهر قيم المستشعرات (مقياس التسارع، الضوء، الأزرار) كطبقة فوق الفيديو. ⚠️ Chrome/Edge فقط.",
     faq_q4: "ما هي اختصارات لوحة المفاتيح؟",
     faq_a4: "R = تسجيل/إيقاف · P = إيقاف مؤقت · M = علامة · 1-6 = تبديل المشهد · L = ليزر (تبديل) · F = تجميد الشاشة · D = رسم · S = لقطة · Esc = إغلاق اللوحات",
     faq_q5: "هل فيديوهاتي خاصة؟",
-    faq_a5: "100%. لا شيء يغادر حاسوبك. يبقى التسجيل في ذاكرة المتصفح ويُحمَّل مباشرة إلى قرصك. بدون حساب، بدون تحليلات، بدون خادم.",
+    faq_a5: "نعم، فيديوهاتك لا تغادر حاسوبك أبداً. الاستثناء الوحيد، وهو معطّل افتراضياً: الترجمة الفورية والأوامر الصوتية، لأن Chrome يرسل عندها صوت الميكروفون إلى Google. يبقى التسجيل في ذاكرة المتصفح ويُحمَّل مباشرة إلى قرصك. بدون حساب، بدون تحليلات، بدون خادم.",
     faq_q6: "ما هي صيغة الإخراج؟",
     faq_a6: "WebM (VP9 + Opus). قابل للتشغيل في VLC وChrome وFirefox وYouTube وDavinci Resolve. للتحويل إلى MP4 استخدم ffmpeg أو أداة عبر الإنترنت مثل cloudconvert.com.",
     faq_q7: "هل التيليبرومبتر ظاهر في فيديوي؟",
@@ -2038,7 +2232,7 @@ const LANG = {
     howto_6: "استخدم الأرقام 1-9 لتبديل المشاهد مباشرة. L للّيزر، F لتجميد الشاشة، D للرسم.",
     howto_7: "انقر ⏹ إيقاف. سيتم تحميل درسك بصيغة .webm مع الفصول بصيغة .vtt.",
     wiki_multicam_title: "🎥 كاميرات متعددة",
-    wiki_multicam: "يعرض NoorCast حتى 3 كاميرات + شاشة + ميكروفون في آن واحد. كل مصدر عبارة عن صندوق قابل للسحب في المشهد. يمكنك تحديد شكله (مستطيل أو دائرة) وحجمه وموقعه.",
+    wiki_multicam: "يعرض NoorCast عدة كاميرات + شاشة + ميكروفون في آن واحد. كل مصدر عبارة عن صندوق قابل للسحب في المشهد. يمكنك تحديد شكله (مستطيل أو دائرة) وحجمه وموقعه.",
     wiki_scenes_title: "🎭 المشاهد",
     wiki_scenes: "المشهد هو تخطيط: موضع/حجم/رؤية كل مصدر + النصوص النشطة. يمكنك التبديل بين المشاهد أثناء التسجيل بالأرقام 1-9 أو بالنقر. قطع فوري بدون تأخير.",
     wiki_sensor_title: "🤖 مستشعرات micro:bit",
@@ -2321,6 +2515,8 @@ function setLanguage(lang) {
   renderScenes();
   renderTextPresets();
   renderBadges();
+  const modeBtn = $('tcModeSwitchBtn');
+  if (modeBtn) modeBtn.textContent = document.body.classList.contains('tc-simple') ? '🧑\u200d🏫 ' + t('modeToTeacher') : '🧒 ' + t('modeToKids');
   // v0.7.216: swap the flag icon to match the new language
   const flag = $('tcLangFlag');
   if (flag) flag.src = './flags/' + lang + '.svg';
@@ -2653,10 +2849,8 @@ const CanvasBg = {
       img.onload = () => {
         this.image = img;
         this.imageDataUrl = dataUrl;
-        try { silentSet('tc-canvas-bg-image', dataUrl); } catch {
-          showToast('⚠ Image too big for storage', 2500);
-        }
-        showToast(`🖼 Background image: ${img.naturalWidth}×${img.naturalHeight}`, 2000);
+        if (silentSet('tc-canvas-bg-image', dataUrl)) showToast(`🖼 Background image: ${img.naturalWidth}×${img.naturalHeight}`, 2000);
+        else showToast('⚠ ' + t('storageFull'), 4000);
         resolve(true);
       };
       img.onerror = () => { showToast('⚠ Failed to decode image', 2000); resolve(false); };
@@ -3173,6 +3367,7 @@ function log(msg, type = 'info') {
   if (isRx) d.dataset.dir = 'rx';
   d.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
   c.appendChild(d);
+  while (c.childElementCount > 500) c.firstElementChild.remove();  // v0.10.14: BLE telemetry grew this forever
   _logLastEl = d;
   c.scrollTop = c.scrollHeight;
   logHistory.push({ msg, type, time: Date.now() });
@@ -3185,9 +3380,9 @@ function log(msg, type = 'info') {
 // string passes through. Substring match (case-insensitive) keeps it robust.
 const KIDS_TOAST_REWRITES = [
   [/permission|autoris|سماح/i,                    '[ERR_403] Browser said "no" 🔐 — click "Allow" next time.'],
-  [/recording empty|fichier vide|recorder produced no data|0 byte|0 octet/i,
+  [/recording empty|fichier vide|empty file|recorder produced no data|0 byte|0 octet/i,
                                                   '[ERR_VOID] Got 0 bytes 🕳 — try again with a different format in Settings.'],
-  [/disk write|disk error|file save error|sauvegarde/i,
+  [/disk write|disk error|file save error/i,
                                                   '[ERR_DISK] Disk hiccup 💾 — pick another folder or restart Chrome.'],
   [/no source|need.*source|aucune source|ajoute.*source/i,
                                                   '[ERR_NULL] Add a screen 📺 or camera 🎥 first!'],
@@ -3199,6 +3394,7 @@ const KIDS_TOAST_REWRITES = [
                                                   '[ERR_NOMIC] Mic is sleeping 🎤💤 — plug it in or pick another.'],
 ];
 function showToast(msg, ms = 2000) {
+  if (showToast._mute) return;   // while a session is being restored
   // v0.9.20: rewrite for Kids mode if any pattern matches.
   try {
     if (typeof msg === 'string' && document.body.classList.contains('tc-kids')) {
@@ -3288,7 +3484,7 @@ const StageAspect = {
 
   set(key) {
     if (!this.presets.find(p => p.key === key)) return;
-    if (typeof Recorder !== 'undefined' && Recorder && Recorder.state === 'recording') {
+    if (typeof Recorder !== 'undefined' && Recorder && (Recorder.state !== 'idle' || Recorder._starting)) {
       showToast(t('aspectLockedDuringRec') || '⚠ Impossible de changer pendant un enregistrement', 2500);
       return;
     }
@@ -3321,16 +3517,30 @@ const StageAspect = {
     const overlay = $('tcOverlayCanvas');
     if (canvas) { canvas.width = preset.w; canvas.height = preset.h; }
     if (overlay) { overlay.width = preset.w; overlay.height = preset.h; }
+    // v0.10.14: teacher-only layers too — labels and grid were stretched in portrait
+    ['tcGridCanvas', 'tcSourceLabelsCanvas', 'tcFpsCanvas'].forEach(id => {
+      const c = $(id);
+      if (c) { c.width = preset.w; c.height = preset.h; }
+    });
+    try { GridOverlay.render?.(); } catch {}
     // Keep the offscreen laser canvas in sync with the new bounds
     if (Engine.laserCanvas) {
       Engine.laserCanvas.width = preset.w;
       Engine.laserCanvas.height = preset.h;
     }
+    // v0.10.14: ripples were clipped to 1920×1080 in portrait mode
+    if (Ripples.canvas) { Ripples.canvas.width = preset.w; Ripples.canvas.height = preset.h; }
     // Update the .tc-stage aspect-ratio via inline style
     const stage = $('tcStage');
-    if (stage) stage.style.aspectRatio = `${preset.w} / ${preset.h}`;
+    if (stage) {
+      stage.style.aspectRatio = `${preset.w} / ${preset.h}`;
+      // v0.10.14: the CSS width cap assumed 16:9, so portrait previews were stretched
+      stage.style.setProperty('--stage-ar', preset.w / preset.h);
+    }
     // Re-apply the active scene so sources fit the new bounds
     if (!initial && typeof Scenes !== 'undefined' && Scenes.reapply) {
+      Scenes._moved = {};          // positions belong to the old format
+      Scenes._releaseAutoPins();
       Scenes.reapply();
     }
     // Force one render
@@ -3527,7 +3737,7 @@ const MicBoost = {
     return this._gainNode;
   },
   detach() {
-    if (this._rafId) cancelAnimationFrame(this._rafId);
+    if (this._rafId) FrameClock.cancel(this._rafId);
     this._rafId = null;
     this._gainNode = null;
     this._gateAnalyser = null;
@@ -3552,9 +3762,9 @@ const MicBoost = {
         this._muted = shouldMute;
         this._applyGain();
       }
-      this._rafId = requestAnimationFrame(tick);
+      this._rafId = FrameClock.request(tick);
     };
-    this._rafId = requestAnimationFrame(tick);
+    this._rafId = FrameClock.request(tick);
   },
 };
 
@@ -3846,8 +4056,15 @@ const Engine = {
   },
 
   loop() {
-    this.render();
-    this.rafId = requestAnimationFrame(() => this.loop());
+    // v0.10.14: schedule the next frame first, so one drawing error can no
+    // longer stop the stage (and the recording) for good.
+    this.rafId = FrameClock.request(() => this.loop());
+    try {
+      this.render();
+    } catch (e) {
+      if (typeof this.ctx.reset === 'function') this.ctx.reset();  // drop leaked save()/transform state
+      throw e;                                                    // FrameClock logs it once
+    }
   },
 
   render() {
@@ -4025,6 +4242,11 @@ const Engine = {
     // v0.7.81: idle screensaver overlay — drawn on top of all other overlays,
     // still before laser/ripples so they always appear above the standby art.
     Screensaver.render(ctx, width, height);
+
+    // v0.10.14: Spotlight and Letterbox lost their render call (v0.7.64 / v0.7.154):
+    // the buttons toggled but nothing was ever drawn
+    Spotlight.render(ctx, width, height);
+    Letterbox.render(ctx, width, height);
 
     // v0.7.99: Cursor trail — rainbow particles drawn on the output canvas
     // (after Spotlight, before Laser) so they're under pointer visuals but
@@ -4228,8 +4450,11 @@ const Engine = {
       const isx = icL * imgNW, isy = icT * imgNH;
       const isw = imgNW - (icL + icR) * imgNW;
       const ish = imgNH - (icT + icB) * imgNH;
+      // v0.10.14: filters and privacy blur were ignored on images
+      ctx.filter = src.privacyBlur ? 'blur(30px)' : this._filterString(src.filter);
       ctx.drawImage(src.img, isx, isy, isw, ish, x, y, w, h);
       ctx.restore();
+      this._drawTitleChip(ctx, src, x, y, w, h);
       // v0.7.117: per-source colored border/frame
       if (src.borderWidth > 0 && src.borderColor) {
         ctx.strokeStyle = src.borderColor;
@@ -4776,14 +5001,24 @@ const Engine = {
     // v0.7.119: source crop — compute source rect from crop fractions
     const nw = video.videoWidth || video.naturalWidth || video.width || w;
     const nh = video.videoHeight || video.naturalHeight || video.height || h;
+    /* v0.10.14: never squash the picture. Screens are shown whole (contain),
+       cameras fill their box (cover). Only a Shift-resize stretches on purpose. */
     const cT = (cropSrc && cropSrc.cropTop) || 0;
     const cB = (cropSrc && cropSrc.cropBottom) || 0;
     const cL = (cropSrc && cropSrc.cropLeft) || 0;
     const cR = (cropSrc && cropSrc.cropRight) || 0;
-    const sx = cL * nw;
-    const sy = cT * nh;
-    const sw = nw - (cL + cR) * nw;
-    const sh = nh - (cT + cB) * nh;
+    let sx = cL * nw;
+    let sy = cT * nh;
+    let sw = nw - (cL + cR) * nw;
+    let sh = nh - (cT + cB) * nh;
+    if (cropSrc && cropSrc.fit !== 'stretch' && sw > 0 && sh > 0 && w > 0 && h > 0) {
+      const from = sw / sh, to = w / h;
+      if (cropSrc.type === 'screen') {
+        if (from > to) { const nh2 = w / from; y += (h - nh2) / 2; h = nh2; }
+        else { const nw2 = h * from; x += (w - nw2) / 2; w = nw2; }
+      } else if (from > to) { const c = sh * to; sx += (sw - c) / 2; sw = c; }
+      else { const c = sw / to; sy += (sh - c) / 2; sh = c; }
+    }
     if (mirrored) {
       ctx.save();
       ctx.translate(x + w, y);
@@ -4803,10 +5038,15 @@ const Engine = {
         // something to duck. Browser still asks the user per-share.
         audio: true
       });
-      const video = document.createElement('video');
-      video.srcObject = stream;
-      video.muted = true;
-      await video.play();
+      const video = await this._play(stream);
+      // A screen waiting to be shared again takes its old place back
+      const waiting = this.sources.find(s => s.type === 'screen' && s._offline);
+      if (waiting) {
+        waiting._offline = false;
+        this._bindScreen(waiting, stream, video);
+        this.onSourcesChanged();
+        return;
+      }
       const src = {
         // v0.8.4: Android-style rounded corners by default (20px) — was 0
         id: this.nextId++, type: 'screen', stream, video,
@@ -4826,18 +5066,7 @@ const Engine = {
       };
       this.sources.push(src);
       src._flyInUntil = Date.now() + 400;
-      stream.getVideoTracks()[0].addEventListener('ended', () => this.removeSource(src.id));
-      // v0.7.83: if the screen capture has audio, route it through a
-      // VolumeDuck gain node so mic-ducking works
-      try {
-        const audioTracks = stream.getAudioTracks();
-        if (audioTracks.length > 0) {
-          const audioOnlyStream = new MediaStream(audioTracks);
-          const srcNode = this.audioCtx.createMediaStreamSource(audioOnlyStream);
-          const ducked = VolumeDuck.wrapSourceAudio(src, srcNode);
-          ducked.connect(this.audioDest);
-        }
-      } catch (e) { log('screen audio wire error: ' + e.message, 'error'); }
+      this._bindScreen(src, stream, video);
       this.onSourcesChanged();
       // Re-apply the active scene so the new source is laid out correctly
       if (Scenes.active) Scenes.reapply();
@@ -4849,24 +5078,49 @@ const Engine = {
     }
   },
 
+  async _openCam(deviceId) {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        width:  { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 30 },
+      }
+    });
+    return { stream, video: await this._play(stream) };
+  },
+  async _play(stream) {
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.muted = true;
+    await video.play();
+    return video;
+  },
+
+  /* Wires a shared screen (new, or shared again after a reload) */
+  _bindScreen(src, stream, video) {
+    src.stream = stream;
+    src.video = video;
+    stream.getVideoTracks()[0].addEventListener('ended', () => { if (src.stream === stream) this.removeSource(src.id); });
+    video.addEventListener('resize', () => { if (Scenes.active) Scenes.reapply(); });  // shared window changed size
+    // v0.7.83: if the screen capture has audio, route it through a
+    // VolumeDuck gain node so mic-ducking works
+    try {
+      const audioTracks = stream.getAudioTracks();
+      if (audioTracks.length > 0) {
+        const srcNode = this.audioCtx.createMediaStreamSource(new MediaStream(audioTracks));
+        VolumeDuck.wrapSourceAudio(src, srcNode).connect(this.audioDest);
+      }
+    } catch (e) { log('screen audio wire error: ' + e.message, 'error'); }
+  },
+
   async addCamera(deviceId, label) {
     try {
       // v0.7.234: request 1920×1080 by default (was 1280×720). Browsers
       // downscale gracefully if the camera can't do 1080p, so this is a
       // safe upgrade. The canvas is 1920×1080 — matching resolution avoids
       // scale-up blur on the recorded output.
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          deviceId: deviceId ? { exact: deviceId } : undefined,
-          width:  { ideal: 1920 },
-          height: { ideal: 1080 },
-          frameRate: { ideal: 30 },
-        }
-      });
-      const video = document.createElement('video');
-      video.srcObject = stream;
-      video.muted = true;
-      await video.play();
+      const { stream, video } = await this._openCam(deviceId);
       const n = this.sources.filter(s => s.type === 'cam').length;
       // v0.8.4: 4 corner positions + diagonal cascade beyond — no overlap.
       // Was 3 positions cycling; the 4th cam landed exactly on the 1st.
@@ -5020,13 +5274,14 @@ const Engine = {
       }
       return true;
     });
-    if (!deviceId) { this.onSourcesChanged(); return; }
+    if (!deviceId) { Workspace._pendingMic = null; this.onSourcesChanged(); return; }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: true, noiseSuppression: true }
       });
       const src = { id: this.nextId++, type: 'mic', stream, label: 'Mic' };
       this.sources.push(src);
+      Workspace._pendingMic = null;
       // hook into audio graph
       const node = this.audioCtx.createMediaStreamSource(stream);
       // v0.7.69: route the mic through MicBoost (gain + noise gate) before
@@ -5043,6 +5298,7 @@ const Engine = {
       MicCheck.start();
     } catch (e) {
       log(`✗ mic: ${e.message}`, 'error');
+      if (e.name === 'NotAllowedError') showToast(t('permissionDenied'), 3500);
     }
   },
 
@@ -5196,9 +5452,9 @@ const Engine = {
 
         if (s.type !== 'mic') {
           const pin = document.createElement('button');
-          pin.className = 'tc-src-icon-btn' + (s.custom ? ' active' : '');
-          pin.textContent = s.custom ? '📌' : '🔓';
-          pin.title = s.custom ? t('unpinSource') : t('pinSource');
+          pin.className = 'tc-src-icon-btn' + (Drag.isPinned(s) ? ' active' : '');
+          pin.textContent = Drag.isPinned(s) ? '📌' : '📍';
+          pin.title = Drag.isPinned(s) ? t('unpinSource') : t('pinSource');
           pin.addEventListener('click', (e) => { e.stopPropagation(); Drag.togglePin(s.id); });
           topRow.appendChild(pin);
 
@@ -5240,6 +5496,14 @@ const Engine = {
           topRow.appendChild(blur);
         }
 
+        if (s._offline) {
+          const again = document.createElement('button');
+          again.className = 'tc-src-icon-btn active';
+          again.textContent = '↻';
+          again.title = t(s.type === 'screen' ? 'wsShare' : 'wsRetry');
+          again.addEventListener('click', (e) => { e.stopPropagation(); Workspace.reconnect(s); });
+          topRow.appendChild(again);
+        }
         const rm = document.createElement('button');
         rm.className = 'tc-src-icon-btn tc-src-remove';
         rm.title = t('removeSource');
@@ -5309,6 +5573,7 @@ const Engine = {
     }
     const stage = $('tcStage');
     if (stage) stage.classList.toggle('has-sources', this.sources.some(s => s.type !== 'mic'));
+    Workspace.renderWaiting();
   },
 
   /* v0.2.1 FIX: captureStream() must be called once and the resulting video
@@ -5451,9 +5716,11 @@ const Scenes = {
     if (!s) return;
     // v0.7.64: if transitions are enabled, the transition object applies
     // the scene at its midpoint. Otherwise apply immediately.
+    this._flushAutoSave();
     if (!SceneTransition.run(s, Engine)) {
-      s.apply(Engine);
+      this._applyScene(s);
     }
+    if (this.active !== key) this._previous = this.active;
     this.active = key;
     this.render();
     // v0.7.179: bounce the active scene card on switch
@@ -5474,11 +5741,82 @@ const Scenes = {
     Badges.unlockScene(key);
   },
 
+  /* v0.10.14: key 0 — jump back to the scene you came from (and back again) */
+  back() {
+    if (!this.presets.some(p => p.key === this._previous)) return;
+    this.switch(this._previous);
+    showToast(t('sceneBack'), 900);
+  },
+
   /* Re-apply the active scene layout without logging / chapter side-effects.
      Used after adding a source so it inherits the template / current layout. */
   reapply() {
     const s = this.presets.find(p => p.key === this.active);
-    if (s) s.apply(Engine);
+    if (s) this._applyScene(s, true);
+  },
+
+  /* v0.10.14 — scene switching rules, in one place:
+     - A source moved by dragging is pinned (.custom). Inside a saved scene the
+       layout belongs to that scene, so drag-pins (._autoPin) are released when
+       leaving it. Pins set with the 📌 button stay until removed.
+     - Saved scenes used to pin every source for good: after opening one, all
+       built-in scenes stopped working.
+     - A saved scene also stores each source's look (skin, crop, …). The look
+       used outside saved scenes is kept in ._baseLook and put back on leaving. */
+  LOOK: ['borderColor', 'borderWidth', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY',
+    'locked', 'aspectLock', 'rotation', 'cornerRadius', 'badgeText', 'badgeColor',
+    'skin', 'fit', 'opacity', 'filter', 'flipH', 'flipV', 'cropTop', 'cropBottom', 'cropLeft', 'cropRight'],
+  _moved: {},       // built-in scene key → { sourceId: dragged position }
+  _applied: null,   // key of the scene whose layout is really on stage
+
+  _releaseAutoPins() {
+    Engine.sources.forEach(s => { if (s._autoPin) { s.custom = false; s._autoPin = false; } });
+  },
+
+  _applyScene(scene, isReapply = false) {
+    const prev = this.presets.find(p => p.key === this._applied);
+    if (prev && prev !== scene) {
+      // Each built-in scene remembers what was dragged in it (saved scenes
+      // store it themselves), so a move in one scene never affects another.
+      if (!prev.custom) {
+        const m = this._moved[prev.key] = {};
+        Engine.sources.forEach(s => {
+          if (s._autoPin) m[s.id] = { x: s.x, y: s.y, w: s.w, h: s.h, shape: s.shape, visible: s.visible };
+        });
+      }
+      this._releaseAutoPins();
+    }
+    Engine.sources.forEach(s => {
+      if (s.type !== 'cam' && s.type !== 'screen') return;
+      if (scene.custom) {
+        if (!s._baseLook) s._baseLook = Object.fromEntries(this.LOOK.map(k => [k, s[k]]));
+      } else if (s._baseLook) {
+        Object.assign(s, s._baseLook);
+        s._baseLook = null;
+      }
+    });
+    if (scene.custom) {
+      MicrobitOverlay.hide();
+      this._applyCustomSnapshot(scene.snapshot || [], Engine, isReapply);
+    } else {
+      scene.apply(Engine);
+      if (prev !== scene) {
+        const m = this._moved[scene.key] || {};
+        Engine.sources.forEach(s => {
+          if (m[s.id] && !s.custom) Object.assign(s, m[s.id], { custom: true, _autoPin: true });
+        });
+      }
+    }
+    this._applied = scene.key;
+    Engine.onSourcesChanged();
+  },
+
+  // Save a pending drag into the scene being left, not the one being opened
+  _flushAutoSave() {
+    if (!SceneAutoSave._timer) return;
+    clearTimeout(SceneAutoSave._timer);
+    SceneAutoSave._timer = null;
+    if (this._applied === this.active) this.saveScene(this.active);
   },
 
   /* v0.7.110: pick a random scene (skip current). Hotkey ? mapped in
@@ -5555,29 +5893,7 @@ const Scenes = {
     const W = Engine.width, H = Engine.height;
     // Snapshot visible sources that aren't mic, as an array of position
     // descriptors keyed by type + order.
-    const snapshot = Engine.sources
-      .filter(s => s.type !== 'mic' && s.visible !== false && !s.hidden)
-      .map(s => ({
-        type: s.type,
-        label: s.label,
-        x: s.x, y: s.y, w: s.w, h: s.h,
-        shape: s.shape || 'rect',
-        opacity: s.opacity ?? 1, filter: s.filter || 'none',
-        flipH: !!s.flipH, flipV: !!s.flipV,
-        cropTop: s.cropTop || 0, cropBottom: s.cropBottom || 0,
-        cropLeft: s.cropLeft || 0, cropRight: s.cropRight || 0,
-        borderColor: s.borderColor || '',
-        borderWidth: s.borderWidth || 0,
-        shadowColor: s.shadowColor || '#000000',
-        shadowBlur: s.shadowBlur || 0,
-        shadowOffsetX: s.shadowOffsetX ?? 5,
-        shadowOffsetY: s.shadowOffsetY ?? 5,
-        locked: !!s.locked, aspectLock: !!s.aspectLock,
-        rotation: s.rotation || 0,
-        cornerRadius: s.cornerRadius || 0,
-        badgeText: s.badgeText || '',
-        badgeColor: s.badgeColor || '#e74c3c',
-      }));
+    const snapshot = this._captureSnapshot();
     if (snapshot.length === 0) {
       showToast(t('customSceneEmpty') || '⚠ Aucune source visible à sauvegarder', 2000);
       return;
@@ -5594,34 +5910,77 @@ const Scenes = {
       apply: (e) => this._applyCustomSnapshot(snapshot, e),
       preview: snapshot.map(s => ({
         kind: s.type === 'screen' ? 'screen' : s.type === 'cam' ? 'cam' : 'face',
-        x: s.x / W, y: s.y / H, w: s.w / W, h: s.h / H,
+        x: s.x / (s.cw || W), y: s.y / (s.ch || H), w: s.w / (s.cw || W), h: s.h / (s.ch || H),
         shape: s.shape,
       })),
     };
     this.custom.push(sceneDef);
     this.presets.push(sceneDef);
+    this._releaseAutoPins();          // the layout now lives in the scene
+    this.active = key;
+    this._applyScene(sceneDef);
     this.saveCustom();
     this.render();
     showToast('💾 ' + trimmed, 1500);
   },
 
-  _applyCustomSnapshot(snapshot, engine) {
+  /* v0.10.14: single source of truth for what a custom scene stores. The two
+     save paths used to disagree, so skin / opacity / filter / flip / crop were
+     lost depending on how the scene had been saved. */
+  _captureSnapshot() {
+    return Engine.sources
+      .map((s, z) => ({ s, z }))
+      .sort((a, b) => a.s.id - b.s.id)
+      .filter(({ s }) => s.type !== 'mic' && s.visible !== false && !s.hidden)
+      .map(({ s, z }) => ({
+        type: s.type, z,
+        label: s.label,
+        x: s.x, y: s.y, w: s.w, h: s.h, cw: Engine.width, ch: Engine.height,
+        shape: s.shape || 'rect',
+        opacity: s.opacity ?? 1, filter: s.filter || 'none',
+        flipH: !!s.flipH, flipV: !!s.flipV,
+        cropTop: s.cropTop || 0, cropBottom: s.cropBottom || 0,
+        cropLeft: s.cropLeft || 0, cropRight: s.cropRight || 0,
+        borderColor: s.borderColor || '',
+        borderWidth: s.borderWidth || 0,
+        shadowColor: s.shadowColor || '#000000',
+        shadowBlur: s.shadowBlur || 0,
+        shadowOffsetX: s.shadowOffsetX ?? 5,
+        shadowOffsetY: s.shadowOffsetY ?? 5,
+        locked: !!s.locked, aspectLock: !!s.aspectLock,
+        rotation: s.rotation || 0,
+        cornerRadius: s.cornerRadius || 0,
+        badgeText: s.badgeText || '',
+        badgeColor: s.badgeColor || '#e74c3c',
+        skin: s.skin || 'none', fit: s.fit,
+      }));
+  },
+
+  _applyCustomSnapshot(snapshot, engine, isReapply = false) {
     // For each snapshot entry, find the Nth source of that type and copy
-    // the saved position. Non-custom-flagged first so we don't clobber
-    // sources the user dragged since.
+    // the saved position. Sources pinned with 📌 keep their place.
     const perType = { screen: [], cam: [] };
     engine.sources.forEach(s => {
       if (s.type === 'screen' || s.type === 'cam') perType[s.type].push(s);
     });
+    perType.screen.sort((a, b) => a.id - b.id);
+    perType.cam.sort((a, b) => a.id - b.id);
+    const layered = [];
     const cursors = { screen: 0, cam: 0 };
+    const used = new Set();
     snapshot.forEach(snap => {
       const bucket = perType[snap.type];
       if (!bucket) return;
       const target = bucket[cursors[snap.type]++];
       if (!target) return;
+      used.add(target);
+      if (snap.z !== undefined) layered.push([snap.z, target]);
+      if (target.custom && !target._autoPin) return;
       target.visible = true;
-      target.x = snap.x; target.y = snap.y;
-      target.w = snap.w; target.h = snap.h;
+      // scenes saved in another stage format are scaled to the current one
+      const kx = engine.width / (snap.cw || engine.width), ky = engine.height / (snap.ch || engine.height);
+      target.x = snap.x * kx; target.y = snap.y * ky;
+      target.w = snap.w * kx; target.h = snap.h * ky;
       target.shape = snap.shape;
       target.borderColor = snap.borderColor || '';
       target.borderWidth = snap.borderWidth || 0;
@@ -5635,15 +5994,38 @@ const Scenes = {
       target.cornerRadius = snap.cornerRadius || 0;
       target.badgeText = snap.badgeText || '';
       target.badgeColor = snap.badgeColor || '#e74c3c';
-      target.skin = snap.skin || 'none';
-      target.custom = true;
+      // Scenes saved by older versions lack some of these: leave those alone
+      target.fit = snap.fit;
+      ['skin', 'opacity', 'filter', 'flipH', 'flipV',
+       'cropTop', 'cropBottom', 'cropLeft', 'cropRight'].forEach(k => {
+        if (snap[k] !== undefined) target[k] = snap[k];
+      });
     });
+    // Restore the saved layer order among the scene's own sources
+    if (layered.length > 1) {
+      const slots = layered.map(([, s]) => engine.sources.indexOf(s)).sort((a, b) => a - b);
+      layered.sort((a, b) => a[0] - b[0]).forEach(([, s], i) => { engine.sources[slots[i]] = s; });
+    }
+    // Sources that aren't part of this scene: hidden when switching to it,
+    // but left visible when the user has just added one (reapply).
+    if (!isReapply) {
+      [...perType.screen, ...perType.cam].forEach(s => {
+        if (!used.has(s) && !(s.custom && !s._autoPin)) s.visible = false;
+      });
+    }
   },
 
   deleteCustom(key) {
     if (!confirm(t('confirmDeleteCustomScene') || 'Supprimer cette scène ?')) return;
+    const wasActive = this.active === key;
+    this._flushAutoSave();
+    if (this._applied === key) this._releaseAutoPins();
     this.custom = this.custom.filter(c => c.key !== key);
     this.presets = this.presets.filter(p => p.key !== key);
+    if (wasActive && this.presets[0]) {   // never stay on a scene that no longer exists
+      this.active = this.presets[0].key;
+      this._applyScene(this.presets[0]);
+    }
     this.saveCustom();
     this.render();
   },
@@ -5663,23 +6045,7 @@ const Scenes = {
     // Otherwise, build a snapshot from the preset's normalized preview rects.
     let snapshot;
     if (src.custom && Array.isArray(src.snapshot) && src.snapshot.length) {
-      snapshot = src.snapshot.map(s => ({
-        type: s.type,
-        label: s.label || '',
-        x: s.x, y: s.y, w: s.w, h: s.h,
-        shape: s.shape || 'rect',
-        borderColor: s.borderColor || '',
-        borderWidth: s.borderWidth || 0,
-        shadowColor: s.shadowColor || '#000000',
-        shadowBlur: s.shadowBlur || 0,
-        shadowOffsetX: s.shadowOffsetX ?? 5,
-        shadowOffsetY: s.shadowOffsetY ?? 5,
-        locked: !!s.locked,
-        aspectLock: !!s.aspectLock,
-        cornerRadius: s.cornerRadius || 0,
-        badgeText: s.badgeText || '',
-        badgeColor: s.badgeColor || '#e74c3c',
-      }));
+      snapshot = src.snapshot.map(s => ({ ...s }));
     } else {
       snapshot = (src.preview || []).map(p => ({
         type: p.kind === 'screen' ? 'screen' : 'cam',
@@ -5700,7 +6066,7 @@ const Scenes = {
       apply: (e) => this._applyCustomSnapshot(snapshot, e),
       preview: snapshot.map(s => ({
         kind: s.type === 'screen' ? 'screen' : s.type === 'cam' ? 'cam' : 'face',
-        x: s.x / W, y: s.y / H, w: s.w / W, h: s.h / H,
+        x: s.x / (s.cw || W), y: s.y / (s.ch || H), w: s.w / (s.cw || W), h: s.h / (s.ch || H),
         shape: s.shape,
       })),
     };
@@ -5737,7 +6103,7 @@ const Scenes = {
           apply: (e) => this._applyCustomSnapshot(c.snapshot, e),
           preview: (c.snapshot || []).map(s => ({
             kind: s.type === 'screen' ? 'screen' : s.type === 'cam' ? 'cam' : 'face',
-            x: s.x / W, y: s.y / H, w: s.w / W, h: s.h / H,
+            x: s.x / (s.cw || W), y: s.y / (s.ch || H), w: s.w / (s.cw || W), h: s.h / (s.ch || H),
             shape: s.shape || 'rect',
           })),
         };
@@ -5755,32 +6121,13 @@ const Scenes = {
     const scene = this.presets.find(p => p.key === key);
     if (!scene || !scene.custom) return false;
     const W = Engine.width || 1920, H = Engine.height || 1080;
-    const snapshot = Engine.sources
-      .filter(s => s.type !== 'mic' && s.visible !== false && !s.hidden)
-      .map(s => ({
-        type: s.type,
-        label: s.label,
-        x: s.x, y: s.y, w: s.w, h: s.h,
-        shape: s.shape || 'rect',
-        borderColor: s.borderColor || '',
-        borderWidth: s.borderWidth || 0,
-        shadowColor: s.shadowColor || '#000000',
-        shadowBlur: s.shadowBlur || 0,
-        shadowOffsetX: s.shadowOffsetX ?? 5,
-        shadowOffsetY: s.shadowOffsetY ?? 5,
-        locked: !!s.locked,
-        aspectLock: !!s.aspectLock,
-        cornerRadius: s.cornerRadius || 0,
-        badgeText: s.badgeText || '',
-        badgeColor: s.badgeColor || '#e74c3c',
-        skin: s.skin || 'none',
-      }));
+    const snapshot = this._captureSnapshot();
     if (snapshot.length === 0) return false;
     scene.snapshot = snapshot;
     scene.apply = (e) => this._applyCustomSnapshot(snapshot, e);
     scene.preview = snapshot.map(s => ({
       kind: s.type === 'screen' ? 'screen' : s.type === 'cam' ? 'cam' : 'face',
-      x: s.x / W, y: s.y / H, w: s.w / W, h: s.h / H,
+      x: s.x / (s.cw || W), y: s.y / (s.ch || H), w: s.w / (s.cw || W), h: s.h / (s.ch || H),
       shape: s.shape,
     }));
     this.saveCustom();
@@ -5942,7 +6289,7 @@ const SceneTransition = {
     const dur = this.mode === 'wipe' ? this.WIPE_DURATION : this.DURATION;
     this._activeUntil = now + dur;
     this._midpointAt = now + dur / 2;
-    this._pendingApply = () => scene.apply(engine);
+    this._pendingApply = () => Scenes._applyScene(scene);
     setTimeout(() => {
       if (this._pendingApply) {
         this._pendingApply();
@@ -6651,26 +6998,47 @@ function setLayout(engine, layout) {
   // left alone entirely — position, size, shape, visibility, all preserved.
   // Free sources are hidden at the start and then the scene's layout rules
   // pick who to show and where.
-  const freeCams   = engine.sources.filter(s => s.type === 'cam'    && !s.custom);
+  // Roles go by age (id), not by layer order, so re-layering never swaps cameras
+  const freeCams   = engine.sources.filter(s => s.type === 'cam' && !s.custom).sort((a, b) => a.id - b.id);
   const freeScreen = engine.sources.find(s => s.type === 'screen' && !s.custom);
   const W = engine.width, H = engine.height;
 
   // Hide all non-custom, non-mic sources; custom keep their visibility
-  engine.sources.forEach(s => { if (s.type !== 'mic' && !s.custom) s.visible = false; });
+  // (cams and screens only: shapes / pasted images vanished on every switch)
+  engine.sources.forEach(s => { if ((s.type === 'cam' || s.type === 'screen') && !s.custom) s.visible = false; });
 
+  let pip = null;
+  // A screen keeps its own proportions, centred in the area the scene gives it
+  const contain = (src) => {
+    src.fit = undefined;
+    const v = src.video;
+    if (src.type !== 'screen' || !v || !v.videoWidth) return;
+    const cw = v.videoWidth * (1 - (src.cropLeft || 0) - (src.cropRight || 0));
+    const ch = v.videoHeight * (1 - (src.cropTop || 0) - (src.cropBottom || 0));
+    if (!(cw > 0 && ch > 0)) return;
+    const k = Math.min(src.w / cw, src.h / ch);
+    src.x += (src.w - cw * k) / 2; src.y += (src.h - ch * k) / 2;
+    src.w = cw * k; src.h = ch * k;
+  };
   const place = (src, pos) => {
     if (!src) return;
     src.visible = true;
     if (pos === 'full')      { src.x = 0; src.y = 0; src.w = W; src.h = H; src.shape = 'rect'; }
     else if (pos === 'left') { src.x = 0; src.y = 0; src.w = W * 0.6; src.h = H; src.shape = 'rect'; }
     else if (pos === 'right'){ src.x = W * 0.6; src.y = 0; src.w = W * 0.4; src.h = H; src.shape = 'rect'; }
-    else if (pos === 'br')   { src.x = W - 440; src.y = H - 340; src.w = 400; src.h = 300; src.shape = 'circle'; }
+    else if (pos === 'br')   { src.x = W - 440; src.y = H - 340; src.w = 400; src.h = 300; src.shape = 'circle'; pip = src; }
+    contain(src);
   };
 
   if (layout.screen) place(freeScreen, layout.screen);
-  if (layout.firstCam && freeCams[0]) place(freeCams[0], layout.firstCam);
-  if (layout.secondCam && freeCams[1]) place(freeCams[1], layout.secondCam);
-  const faceCam = freeCams[freeCams.length - 1];
+  // v0.10.14: a camera can only play one role. With 1 camera (or 2 in the
+  // Sensors scene) the face-cam rule shrank the main camera to the small circle.
+  let mainCam = null;
+  if (layout.firstCam) mainCam = freeCams[0];
+  if (layout.secondCam) mainCam = freeCams[1] || freeCams[0];
+  if (mainCam) place(mainCam, layout.firstCam || layout.secondCam);
+  const others = freeCams.filter(c => c !== mainCam);
+  const faceCam = others[others.length - 1];
   if (layout.facecam && faceCam) place(faceCam, layout.facecam);
 
   if (layout.grid) {
@@ -6680,8 +7048,18 @@ function setLayout(engine, layout) {
       s.visible = true; s.shape = 'rect';
       s.x = (i % 2) * cellW; s.y = Math.floor(i / 2) * cellH;
       s.w = cellW; s.h = cellH;
+      contain(s);
     });
     if (faceCam && !items.includes(faceCam)) place(faceCam, 'br');
+  }
+  // v0.10.14: the small face cam was hidden behind the screen whenever the
+  // screen had been added after it. Lift it just above the other scene sources.
+  if (pip) {
+    const list = engine.sources, from = list.indexOf(pip);
+    let top = from;
+    list.forEach((s, i) => { if ((s.type === 'cam' || s.type === 'screen') && !s.custom && s.visible) top = Math.max(top, i); });
+    list.splice(from, 1);
+    list.splice(top, 0, pip);
   }
 }
 
@@ -6702,12 +7080,12 @@ function renderScenes() {
     const sceneLabel = s.custom ? s.label : (s.overrideName || t('scene_' + s.key));
     btn.innerHTML = `
       ${sceneThumbSvg(s.preview)}
-      <span class="tc-scene-icon">${s.icon}</span>
-      <span class="tc-scene-label" title="${t('sceneRenameTip')}">${sceneLabel}</span>
+      <span class="tc-scene-icon">${ChapterList._esc(s.icon)}</span>
+      <span class="tc-scene-label" title="${t('sceneRenameTip')}">${ChapterList._esc(sceneLabel)}</span>
       <kbd class="tc-scene-kbd">${i + 1}</kbd>
       <span class="tc-scene-grip" draggable="true" title="Drag to reorder" aria-hidden="true">⋮⋮</span>
-      <button class="tc-scene-dup" data-dup="${s.key}" title="Duplicate">📋</button>
-      ${s.custom ? '<button class="tc-scene-del" data-del="' + s.key + '" title="Delete">✕</button>' : ''}
+      <button class="tc-scene-dup" data-dup="${ChapterList._esc(s.key)}" title="Duplicate">📋</button>
+      ${s.custom ? '<button class="tc-scene-del" data-del="' + ChapterList._esc(s.key) + '" title="Delete">✕</button>' : ''}
     `;
     btn.addEventListener('click', () => Scenes.switch(s.key));
     // v0.7.139: inline rename on double-click of label
@@ -6782,8 +7160,7 @@ function renderScenes() {
         document.querySelectorAll('.tc-scene-btn.drop-before, .tc-scene-btn.drop-after')
           .forEach(b => b.classList.remove('drop-before', 'drop-after'));
       });
-      // v0.7.221: clicking the grip itself shouldn't switch the scene
-      grip.addEventListener('click', (e) => e.stopPropagation());
+      // v0.10.14: a plain click on the grip switches too — it was a dead zone
     }
     btn.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -8645,7 +9022,10 @@ const Templates = {
     Scenes.switch(step.scene);
     // If currently recording, add a chapter marker with the step label
     if (Recorder.state === 'recording' || Recorder.state === 'paused') {
-      Chapters.items.push({ time: Recorder.elapsed() / 1000, label: t(step.label) });
+      // the switch above just added a chapter for the same instant: rename it
+      const now = Recorder.elapsed() / 1000, last = Chapters.items[Chapters.items.length - 1];
+      if (last && now - last.time < 0.1) last.label = t(step.label);
+      else Chapters.items.push({ time: now, label: t(step.label) });
     }
     this.renderStepStrip();
     Sfx.play('click');
@@ -8957,6 +9337,426 @@ function renderTextPresets() {
 
 /* ─────────── 4. Recorder ─────────── */
 
+/* v0.10.14: SafetyNet — protects a recording from accidents.
+   - Every second the new video data is also written to IndexedDB (this browser,
+     this computer). It is erased as soon as the take is finished. If the
+     browser or the computer crashed, the next launch offers the video back.
+   - Keeps the screen awake while recording.
+   - Asks before the tab is closed mid-recording. */
+const SafetyNet = {
+  _db: null, _buf: [], _timer: null, _lock: null, _session: 0, _n: 0,
+
+  _open() {
+    if (this._db) return Promise.resolve(this._db);
+    return new Promise((resolve, reject) => {
+      const rq = indexedDB.open('noorcast-safety', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('parts');
+      rq.onsuccess = () => { this._db = rq.result; resolve(this._db); };
+      rq.onerror = () => reject(rq.error);
+    });
+  },
+  async _tx(mode, fn) {
+    const db = await this._open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('parts', mode);
+      const rq = fn(tx.objectStore('parts'));
+      tx.oncomplete = () => resolve(rq && rq.result);
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  },
+  start() {
+    this._session = Date.now();
+    this._n = 0;
+    this._buf = [];
+    this._off = false;
+    this._clear();
+    clearInterval(this._timer);
+    this._timer = setInterval(() => this._flush(), 1000);
+    this._wake();
+  },
+  add(blob) { if (this._timer && !this._off) this._buf.push(blob); },
+  async _flush() {
+    if (!this._buf.length || this._off) return;
+    const blob = new Blob(this._buf, { type: this._buf[0].type });
+    this._buf = [];
+    const key = [this._session, this._n++];
+    try {
+      await this._tx('readwrite', st => st.put({ blob, at: Date.now() }, key));
+      if (this._session === 0) this._clear();       // take ended meanwhile
+    } catch (e) {
+      this._off = true;                             // e.g. disk full: recording itself goes on
+      this._clear();
+      log('safety copy stopped: ' + (e && e.message), 'warn');
+    }
+  },
+  stop() {
+    clearInterval(this._timer);
+    this._timer = null;
+    this._session = 0;
+    this._buf = [];
+    this._clear();
+    try { this._lock?.release(); } catch {}
+    this._lock = null;
+  },
+  _clear() { return this._tx('readwrite', st => st.clear()).catch(() => {}); },
+  async _wake() {
+    try { this._lock = await navigator.wakeLock?.request('screen'); } catch {}
+  },
+  async recover() {
+    let parts;
+    try { parts = await this._tx('readonly', st => st.getAll()); } catch { return; }
+    const size = (parts || []).reduce((n, p) => n + p.blob.size, 0);
+    if (size < 20000) { this._clear(); return; }   // nothing playable
+    // Another NoorCast tab may be recording right now: leave its data alone
+    if (Date.now() - parts[parts.length - 1].at < 6000) return;
+    const blob = new Blob(parts.map(p => p.blob), { type: parts[0].blob.type });
+    const secs = Math.max(2, Math.round((parts[parts.length - 1].at - parts[0].at) / 1000) + 1);
+    const min = `~${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    if (confirm(t('recoverAsk').replace('{min}', min).replace('{mb}', (blob.size / 1048576).toFixed(1)))) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `noorcast-recovered.${Recorder.extForMime(blob.type)}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      showToast(t('recoverDone'), 4000);
+    }
+    this._clear();
+  },
+  setup() {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && Recorder.state !== 'idle') this._wake();   // lock is lost when hidden
+    });
+    window.addEventListener('beforeunload', (e) => {
+      if (Recorder.state !== 'idle') { e.preventDefault(); e.returnValue = ''; }
+    });
+    setTimeout(() => this.recover(), 1500);
+  },
+};
+
+/* v0.10.15: one short notice per session before the browser's speech service
+   is used — it is the only feature whose data can leave the computer. */
+function speechNote() {
+  if (speechNote._done) return;
+  speechNote._done = true;
+  setTimeout(() => showToast(t('speechNote'), 5000), 2500);
+}
+
+/* v0.10.15: Workspace — nothing is lost when the page is reloaded (F5), closed
+   or restarted. Light state (sources, positions, scenes, texts, tools, undo
+   history) goes to localStorage every second and when the page closes; pictures,
+   drawing and the last video go to IndexedDB. Everything stays on this computer.
+   Cameras and mic reconnect by themselves. Browsers never allow a screen share
+   to restart alone, so it keeps its place and waits for one click. */
+const Workspace = {
+  KEY: 'tc-workspace',
+  _off: false, _ready: false, _last: '', _db: null, _savedImgs: new Set(),
+  drawDirty: false, _hasTake: false,
+
+  // ── IndexedDB (blobs) ──
+  _open() {
+    if (this._db) return Promise.resolve(this._db);
+    return new Promise((resolve, reject) => {
+      const rq = indexedDB.open('noorcast-workspace', 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+      rq.onsuccess = () => { this._db = rq.result; resolve(this._db); };
+      rq.onerror = () => reject(rq.error);
+    });
+  },
+  async _tx(mode, fn) {
+    const db = await this._open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('kv', mode);
+      const rq = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => resolve(rq && rq.result);
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  },
+  get(key) { return this._tx('readonly', s => s.get(key)).catch(() => undefined); },
+  async put(key, val) {
+    if (this._off) return true;
+    try { await this._tx('readwrite', s => s.put(val, key)); return true; }
+    catch (e) { log(`session save (${key}): ${e && e.message}`, 'warn'); return false; }
+  },
+  del(key) { return this._tx('readwrite', s => s.delete(key)).catch(() => {}); },
+
+  // ── Save ──
+  _plain(src) {
+    const out = {};
+    for (const [k, v] of Object.entries(src)) {
+      if (['stream', 'video', 'img', 'imgUrl'].includes(k)) continue;
+      if (k[0] === '_' && k !== '_autoPin' && k !== '_baseLook') continue;
+      if (typeof v === 'function' || v === undefined) continue;
+      out[k] = v;
+    }
+    const track = src.stream && (src.type === 'cam' ? src.stream.getVideoTracks()[0] : src.type === 'mic' ? src.stream.getAudioTracks()[0] : null);
+    if (track) {
+      out.deviceId = track.getSettings().deviceId || out.deviceId;
+      out.devLabel = track.label || out.devLabel;
+    }
+    return out;
+  },
+  _state() {
+    return {
+      v: 1,
+      // a mic that is still reconnecting (or unplugged) must not be forgotten
+      sources: [...Engine.sources.map(s => this._plain(s)), ...(this._pendingMic ? [this._pendingMic] : [])],
+      nextId: Engine.nextId,
+      scene: { active: Scenes.active, applied: Scenes._applied, moved: Scenes._moved, previous: Scenes._previous },
+      history: { stack: LayoutHistory.stack, cursor: LayoutHistory.cursor },
+      texts: TextOverlays.items.filter(i => i.pinned).map(i => this._plain(i)),
+      stamps: TextStamps.stamps,
+      template: Templates.active ? { key: Templates.active.key, step: Templates.currentStep } : null,
+      tools: {
+        ripples: Ripples.enabled, autozoom: AutoZoom.enabled, laser: Laser.on, draw: Whiteboard.on,
+        piano: PianoOverlay.visible, tele: Teleprompter.on, preview: PreviewZoom.scale,
+        pen: [Whiteboard.color, Whiteboard.thickness, Whiteboard.eraser],
+        tab: document.querySelector('.tc-stab.active, [data-stab].active')?.dataset.stab,
+      },
+      take: this._hasTake ? {
+        title: $('tcTakeTitleInput')?.value || '', notes: $('tcTakeNotes')?.value || '',
+        chapters: Chapters.items, retry: Recorder.retryRegions || [],
+      } : null,
+    };
+  },
+  save() {
+    if (this._off || !this._ready) return;
+    const json = JSON.stringify(this._state());
+    if (json === this._last) return;
+    if (silentSet(this.KEY, json)) this._last = json;
+    else if (!this._warned) { this._warned = true; showToast('⚠ ' + t('storageFull'), 5000); }
+  },
+  async _saveBlobs() {
+    if (this._off || !this._ready || this._busy) return;
+    this._busy = true;
+    try {
+      const imgs = Engine.sources.filter(s => s.type === 'image' && s.imgUrl);
+      for (const s of imgs) {
+        if (this._savedImgs.has(s.id)) continue;
+        const blob = await (await fetch(s.imgUrl)).blob();
+        if (await this.put('img:' + s.id, blob)) this._savedImgs.add(s.id);
+      }
+      for (const id of [...this._savedImgs]) {
+        if (!imgs.some(s => s.id === id)) { this._savedImgs.delete(id); await this.del('img:' + id); }
+      }
+      if (SnapshotGallery.dirty) {
+        SnapshotGallery.dirty = false;
+        await this.put('snaps', SnapshotGallery.entries.map(({ blob, thumbDataUrl, at }) => ({ blob, thumbDataUrl, at })));
+      }
+      if (this.drawDirty && !Whiteboard.drawing) {
+        this.drawDirty = false;
+        await this.put('draw', await new Promise(r => Engine.overlayCanvas.toBlob(r)));
+      }
+    } catch (e) { log('session save: ' + e.message, 'warn'); }
+    this._busy = false;
+  },
+
+  // ── Last video ──
+  async saveTake(blob) {
+    this._hasTake = false;
+    await this.del('take');
+    const ok = await this.put('take', {
+      blob, mime: Recorder._lastMime, fname: Recorder._lastFname, elapsed: Recorder._elapsed,
+      srt: LiveCaptions._srtEntries, samples: SensorTimeline.samples,
+    });
+    if (Recorder._lastBlob !== blob) return;       // a newer take already replaced it
+    this._hasTake = ok;
+    if (!ok) showToast(t('wsFull'), 5000);
+    this.save();
+  },
+  dropTake() { this._hasTake = false; this.del('take'); this.save(); },
+
+  // ── Restore ──
+  async setup() {
+    const st = silentGetJSON(this.KEY);
+    try { if (st && st.v === 1) await this._restore(st); }
+    catch (e) { log('session restore: ' + e.message, 'error'); }
+    showToast._mute = false;
+    this._ready = true;
+    setInterval(() => { this.save(); this._saveBlobs(); }, 1000);
+    window.addEventListener('pagehide', () => this.save());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+      Engine.sources.filter(s => s.type === 'cam' && s._offline).forEach(s => this.reconnect(s, true));
+    });
+    // Sound can only start after a click or key press
+    const wake = () => { Engine.audioCtx?.resume?.().catch(() => {}); };
+    document.addEventListener('pointerdown', wake, { once: true });
+    document.addEventListener('keydown', wake, { once: true });
+  },
+  async _restore(st) {
+    showToast._mute = true;
+    // Texts and tools
+    (st.texts || []).forEach(i => TextOverlays.items.push(i));
+    TextOverlays.nextId = Math.max(0, ...TextOverlays.items.map(i => i.id)) + 1;
+    TextStamps.stamps = st.stamps || [];
+    const tl = st.tools || {};
+    if (Array.isArray(tl.pen)) [Whiteboard.color, Whiteboard.thickness, Whiteboard.eraser] = tl.pen;
+    Whiteboard._refreshUI();
+    if (tl.ripples && !Ripples.enabled) Ripples.toggle();
+    if (tl.autozoom && !AutoZoom.enabled) AutoZoom.toggle();
+    if (tl.laser && !Laser.on) Laser.toggle();
+    if (tl.draw && !Whiteboard.on) Whiteboard.toggle();
+    if (tl.piano && !PianoOverlay.visible) PianoOverlay.toggle();
+    if (tl.tele && !Teleprompter.on) Teleprompter.toggle();
+    if (tl.preview && tl.preview !== 1) { PreviewZoom.scale = tl.preview; PreviewZoom._apply(); }
+    if (tl.tab) { const b = [...document.querySelectorAll('[data-stab]')].find(x => x.dataset.stab === tl.tab); if (b && !b.classList.contains('active')) b.click(); }
+    if (st.template) {
+      Templates.active = Templates.presets.find(p => p.key === st.template.key) || null;
+      Templates.currentStep = st.template.step;
+      Templates.renderStepStrip();
+    }
+    // Sources: all put back at once, in order, then connected one by one
+    const saved = (st.sources || []).filter(s => s && s.type !== 'mic');
+    const mic = (st.sources || []).find(s => s && s.type === 'mic');
+    for (const s of saved) {
+      const src = { ...s };
+      if (s.type === 'image') {
+        const blob = await this.get('img:' + s.id);
+        if (!blob) continue;
+        src.imgUrl = URL.createObjectURL(blob);
+        src.img = await new Promise(r => { const im = new Image(); im.onload = () => r(im); im.onerror = () => r(null); im.src = src.imgUrl; });
+        if (!src.img) continue;
+        this._savedImgs.add(s.id);
+      } else if (s.type !== 'shape') src._offline = true;
+      Engine.sources.push(src);
+    }
+    Engine.nextId = Math.max(st.nextId || 1, ...saved.map(s => s.id + 1));
+    const sc = st.scene || {};
+    if (Scenes.presets.some(p => p.key === sc.active)) {
+      Scenes.active = sc.active;
+      Scenes._applied = sc.applied;
+      Scenes._moved = sc.moved || {};
+      Scenes._previous = sc.previous;
+      if (sc.active === 'pilot' && saved.length) MicrobitOverlay.show();
+      renderScenes();
+    }
+    if (st.history && Array.isArray(st.history.stack)) { LayoutHistory.stack = st.history.stack; LayoutHistory.cursor = st.history.cursor; }
+    // Drawing
+    const draw = await this.get('draw');
+    if (draw) try { Engine.overlayCtx.drawImage(await createImageBitmap(draw), 0, 0); } catch {}
+    const snaps = await this.get('snaps');
+    if (Array.isArray(snaps) && snaps.length) {
+      SnapshotGallery.entries = snaps.map(e => ({ ...e, id: SnapshotGallery._nextId++, url: URL.createObjectURL(e.blob) }));
+      SnapshotGallery.render();
+    }
+    await this._restoreTake(st.take);
+    this._quiet = true;
+    Engine.onSourcesChanged();
+    // Devices. Not awaited one after the other for the page to be usable at once.
+    const cams = Engine.sources.filter(s => s.type === 'cam');
+    this._pendingMic = mic || null;
+    this._connecting = (async () => {
+      for (const s of cams) await this._connectCam(s);
+      if (mic) { await Engine.setMic(await this._device(mic, 'audioinput')); if ($('micSelect')) $('micSelect').value = Engine.sources.find(s => s.type === 'mic')?.stream.getAudioTracks()[0].getSettings().deviceId || ''; }
+      await Engine.refreshDeviceList();
+      this._quiet = false;
+      this.renderWaiting();
+      if (saved.length) showToast(t('wsRestored'), 2000);
+    })().catch(e => { this._quiet = false; log('session devices: ' + e.message, 'error'); });
+  },
+  // Device ids can change (other USB port, cleared permissions): fall back to the name
+  async _device(s, kind) {
+    const list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === kind);
+    if (!s.deviceId || list.some(d => d.deviceId === s.deviceId) || !list.some(d => d.label)) return s.deviceId;
+    const used = Engine.sources.map(x => x.stream?.getTracks()[0]?.getSettings().deviceId);
+    const same = list.filter(d => d.label === s.devLabel);
+    return (same.find(d => !used.includes(d.deviceId)) || same[0])?.deviceId || s.deviceId;
+  },
+  async _connectCam(s) {
+    // Right after F5 the camera may still be held by the previous page: retry
+    for (let i = 0; i < 4; i++) {
+      try {
+        const { stream, video } = await Engine._openCam(await this._device(s, 'videoinput'));
+        if (!Engine.sources.includes(s)) { stream.getTracks().forEach(tr => tr.stop()); return true; }
+        s.stream = stream; s.video = video; s._offline = false;
+        Engine.onSourcesChanged();
+        return true;
+      } catch (e) {
+        if (e.name !== 'NotReadableError' && e.name !== 'AbortError') { log(`✗ ${s.label}: ${e.message}`, 'error'); return false; }
+        await new Promise(r => setTimeout(r, 700));
+      }
+    }
+    return false;
+  },
+  async reconnect(s, silent) {
+    if (s.type === 'screen') { await Engine.addScreen(); return; }
+    if (s._trying) return;
+    s._trying = true;
+    const ok = await this._connectCam(s);
+    s._trying = false;
+    if (!ok && !silent) showToast(`🎥 ${s.label} ?`, 2500);
+  },
+  /* Big buttons on the stage for sources that need a click */
+  renderWaiting() {
+    const stage = $('tcStage');
+    if (!stage) return;
+    let box = stage.querySelector('.tc-waiting');
+    const list = this._quiet ? Engine.sources.filter(s => s._offline && s.type === 'screen') : Engine.sources.filter(s => s._offline);
+    if (!list.length) { box?.remove(); return; }
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'tc-waiting';
+      ['mousedown', 'touchstart'].forEach(ev => box.addEventListener(ev, e => e.stopPropagation()));
+      stage.appendChild(box);
+    }
+    box.replaceChildren(...list.map(s => {
+      const b = document.createElement('button');
+      b.textContent = `${t(s.type === 'screen' ? 'wsShare' : 'wsRetry')} — ${s.label}`;
+      b.addEventListener('click', () => this.reconnect(s));
+      return b;
+    }));
+  },
+  async _restoreTake(meta) {
+    const takes = await this.get('takes');
+    if (Array.isArray(takes) && takes.length) { MultiTakeDirector.takes = takes; MultiTakeDirector._renderUI(); }
+    if (!meta) return;
+    const tk = await this.get('take');
+    if (!tk || !tk.blob || !tk.blob.size) return;
+    const R = Recorder;
+    R._lastBlob = tk.blob; R._lastMime = tk.mime; R._lastFname = tk.fname; R._elapsed = tk.elapsed;
+    R.startTime = Date.now() - tk.elapsed; R.pausedDuration = 0; R._stoppedAt = Date.now();
+    R.retryRegions = meta.retry || [];
+    Chapters.items = meta.chapters || [];
+    LiveCaptions._srtEntries = tk.srt || [];
+    SensorTimeline.samples = tk.samples || [];
+    R._prevUrls = [];
+    const base = meta.title || tk.fname;
+    R._lastTitle = meta.title && meta.title !== tk.fname ? meta.title : '';
+    const link = (id, blob, name) => {
+      const a = $(id);
+      if (!a) return;
+      a.style.display = blob ? '' : 'none';
+      if (!blob) return;
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      R._prevUrls.push(a.href);
+      return a.href;
+    };
+    R._wireTakeFields();
+    $('tcTakeTitleInput').value = base;
+    $('tcTakeNotes').value = meta.notes || '';
+    $('tcTakeVideo').src = link('tcDownloadBtn', tk.blob, `${base}.${R.extForMime(tk.mime)}`);
+    link('tcDownloadVtt', new Blob(['']), `${base}.vtt`);
+    link('tcDownloadMd', new Blob(['']), `${base}.md`);
+    Chapters.refreshDownloads();
+    const csv = SensorTimeline.toCSV();
+    link('tcDownloadCsv', csv && new Blob([csv], { type: 'text/csv' }), `${base}-sensors.csv`);
+    if (csv) SensorChart.render(SensorTimeline.samples);
+    link('tcDownloadSrt', LiveCaptions.exportSrt(), `${base}.srt`);
+    ChapterList.render(Chapters.items, $('tcTakeVideo'));
+    Waveform.render(tk.blob, $('tcTakeVideo'));
+    SilenceTrim.checkLastTake();
+    $('tcReopenTakeBtn')?.classList.add('tc-visible');
+    this._hasTake = true;
+  },
+  async wipe() {
+    this._off = true;
+    silentRemove(this.KEY);
+    await this._tx('readwrite', s => s.clear()).catch(() => {});
+  },
+};
+
 const Recorder = {
   recorder: null, chunks: [], startTime: 0, pausedDuration: 0, pausedAt: 0,
   timerId: null, state: 'idle', frozen: false,
@@ -9005,7 +9805,7 @@ const Recorder = {
           resolve();
           return;
         }
-        requestAnimationFrame(tick);
+        FrameClock.request(tick);
       };
       tick();
     });
@@ -9045,6 +9845,8 @@ const Recorder = {
       // next getMasterStream() rebuilds it at Timelapse.getCaptureFps().
       if (typeof Timelapse !== 'undefined') {
         try {
+          // v0.10.14: stop the previous capture track, one leaked per take
+          Engine._canvasStream?.getTracks().forEach(tr => tr.stop());
           Engine._canvasStream = Engine.canvas.captureStream(Timelapse.getCaptureFps());
           log(`⏩ capture fps = ${Timelapse.getCaptureFps()} (timelapse ${Timelapse.enabled ? Timelapse.multiplier + '×' : 'off'})`, 'info');
         } catch (e) {
@@ -9066,7 +9868,9 @@ const Recorder = {
       const bitrate = RecordQuality.bitrate;
       log(`📶 bitrate: ${(bitrate / 1_000_000).toFixed(0)} Mbps (${RecordQuality.current})`, 'info');
       try {
-        this.recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
+        // v0.10.14: regular keyframes make MP4 come out in pieces while recording
+        // (Chrome kept everything until Stop) and make seeking precise
+        this.recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate, videoKeyFrameIntervalDuration: 1000 });
       } catch (e) {
         log(`⚠ MediaRecorder fallback (no mime): ${e.message}`, 'error');
         try {
@@ -9127,6 +9931,7 @@ const Recorder = {
             });
           } else {
             this.chunks.push(e.data);
+            SafetyNet.add(e.data);
           }
         }
         if (this._chunkCount <= 3 || this._chunkCount % 20 === 0) {
@@ -9139,6 +9944,7 @@ const Recorder = {
         showToast(t('recorderError'), 4000);
       };
       this.recorder.onstop = () => this.finish();
+      SafetyNet.start();
       this.recorder.start(250);
 
       // v0.7.201: watchdog only for Windows MP4 sessions. Running this for
@@ -9146,14 +9952,19 @@ const Recorder = {
       const shouldWatchdog = this._isWindows && ((this.recorder?.mimeType || mime || '').includes('mp4'));
       if (shouldWatchdog && !this._watchdogRetry) {
         this._watchdogTimer = setTimeout(() => {
-          if (this.state !== 'recording' && this.state !== 'paused') return;
+          if (this.state !== 'recording') return;   // paused = no data expected
           if (this._totalBytes > 0) return;   // data is flowing — all good
           const failedMime = this.recorder?.mimeType || mime || '(unknown)';
           log(`⚠ watchdog: 0 bytes after 3.0 s with ${failedMime} — restarting with safe WebM`, 'error');
           this._watchdogRetry = true;
-          this._suppressNextStopFinish = true;
+          // v0.10.14: detach the failed recorder so its late chunks / stop event
+          // can't leak into the replacement take
+          this.recorder.ondataavailable = null;
+          this.recorder.onstop = null;
+          this.recorder.onerror = null;
           try { this.recorder.stop(); } catch {}
           this.chunks = [];
+          SafetyNet.start();
           this._chunkCount = 0;
           this._totalBytes = 0;
           const safeMimes = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'];
@@ -9178,6 +9989,7 @@ const Recorder = {
                 });
               } else {
                 this.chunks.push(e.data);
+                SafetyNet.add(e.data);
               }
             }
             if (this._chunkCount <= 3 || this._chunkCount % 20 === 0) {
@@ -9197,6 +10009,9 @@ const Recorder = {
       this.startTime = Date.now();
       GhostReplay.startIfReady(); // v0.7.192
       this.pausedDuration = 0;
+      this._stoppedAt = 0;
+      this._autoPaused = false;
+      this._timelapseTake = Timelapse.enabled ? Timelapse.multiplier : 0;
       this.pauseCount = 0;  // v0.7.88: count manual pauses for this take
       this.state = 'recording';
       Chapters.reset();
@@ -9204,7 +10019,7 @@ const Recorder = {
       SensorTimeline.start();
       SilenceWatch.start();
       TimeGoal.start();
-      LiveCaptions._srtEntries = []; LiveCaptions._srtStart = performance.now();
+      LiveCaptions._srtEntries = []; LiveCaptions._srtStart = performance.now(); LiveCaptions.current = '';
       LiveCaptions.start();
       SceneTimer.start();
       this.updateUI();
@@ -9280,6 +10095,7 @@ const Recorder = {
   },
 
   async countdown() {
+    DailyChallenges._countdownUsed = true;
     let duration = 3;
     try {
       const saved = parseInt(silentGet('tc-countdown-secs'), 10);
@@ -9343,6 +10159,7 @@ const Recorder = {
       this.recorder.resume();
       this.pausedDuration += Date.now() - this.pausedAt;
       this.state = 'recording';
+      this._autoPaused = false;
       log(t('recResumed'), 'info');
       Sfx.play('click');
     }
@@ -9396,7 +10213,7 @@ const Recorder = {
   },
   autoResume() {
     if (!this._autoPaused || this.state !== 'paused') return;
-    try { this.recorder.resume(); } catch (e) { log('error', 'Recorder resume failed: ' + e.message); }
+    try { this.recorder.resume(); } catch (e) { log('Recorder resume failed: ' + e.message, 'error'); }
     this.pausedDuration += Date.now() - this.pausedAt;
     this.state = 'recording';
     this._autoPaused = false;
@@ -9412,13 +10229,16 @@ const Recorder = {
     // so the card gets captured into the recording before the encoder
     // closes. Uses a state flag to avoid re-entering this path if the
     // user double-clicks stop.
+    if (this.state === 'idle') return;
     if (IntroOutro.enabled && !this._outroPending) {
+      // v0.10.14: a paused recorder captures nothing — resume for the outro
+      if (this.state === 'paused') this.togglePause();
       this._outroPending = true;
       IntroOutro.startOutro();
       showToast(t('outroPlaying') || '🎬 Outro…', 1400);
       this.state = 'stopping';
       this.updateUI();
-      setTimeout(() => {
+      this._outroTimer = setTimeout(() => {
         this._outroPending = false;
         this._stopImmediate();
       }, IntroOutro.DURATION_OUTRO);
@@ -9430,9 +10250,14 @@ const Recorder = {
   _stopImmediate() {
     if (!this.recorder) return;
     if (this._watchdogTimer) { clearTimeout(this._watchdogTimer); this._watchdogTimer = null; }
+    // v0.10.14: second Stop click during the outro — cancel the pending stop,
+    // otherwise it would fire later and kill the NEXT take
+    clearTimeout(this._outroTimer);
+    this._outroPending = false;
+    this._stoppedAt = this.state === 'paused' ? this.pausedAt : Date.now();
     this._watchdogRetry = false;
     this._suppressNextStopFinish = false;
-    try { if (this.recorder.state !== 'inactive') this.recorder.requestData(); } catch (e) { log('warn', 'requestData failed: ' + e.message); }
+    try { if (this.recorder.state !== 'inactive') this.recorder.requestData(); } catch (e) { log('requestData failed: ' + e.message, 'warn'); }
     try { this.recorder.stop(); } catch (e) { log(`✗ recorder.stop: ${e.message}`, 'error'); }
     this.state = 'idle';
     this.stopTimer();
@@ -9448,6 +10273,7 @@ const Recorder = {
       this._suppressNextStopFinish = false;
       return;
     }
+    SafetyNet.stop();
     // v0.7.252: real verification of on-disk size after close (was a lie before).
     // The previous "Saved X MB to disk" toast just printed _totalBytes — what
     // the recorder PROMISED to write, NOT what actually landed on disk. If the
@@ -9469,6 +10295,7 @@ const Recorder = {
         } catch (e) {
           log('⚠ Could not verify on-disk size: ' + (e?.message || e), 'error');
         }
+        if (actualBytes > 0) this._attachDiskTake(await handle.getFile());
         const fmt = (b) => b > 1024 * 1024 ? (b / 1024 / 1024).toFixed(1) + ' MB'
                        : b > 1024 ? Math.round(b / 1024) + ' KB' : b + ' B';
         // v0.7.254: i18n parity for the save-toast trio
@@ -9503,7 +10330,7 @@ const Recorder = {
       // Still run the rest of finish() for chapters/history
     }
     log(`🏁 finish: ${this.chunks.length} chunks, ${this._totalBytes || 0} B total`, 'info');
-    const mimeType = this.chunks[0]?.type || 'video/webm';
+    const mimeType = this.chunks[0]?.type || (this.recorder?.mimeType || 'video/webm');
     const blob = new Blob(this.chunks, { type: mimeType });
 
     // v0.2.1: catch empty recordings loudly instead of silently downloading 0 B.
@@ -9523,13 +10350,15 @@ const Recorder = {
       return;
     }
 
+    const takeBytes = this._savedToDisk ? (this._totalBytes || 0) : blob.size;
+    this._elapsed = this.elapsed();
     const url = URL.createObjectURL(blob);
     const video = $('tcTakeVideo');
     // revoke previous take URLs if any
     if (this._prevUrls) this._prevUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch {} });
     this._prevUrls = [url];
     // Stash the raw take for the trim feature
-    this._lastBlob = blob;
+    this._lastBlob = this._savedToDisk ? null : blob;  // disk takes: see _attachDiskTake()
     GhostReplay.stop(); // v0.7.192
     this._lastMime = mimeType;
     video.src = url;
@@ -9545,54 +10374,16 @@ const Recorder = {
     dl.href = url; dl.download = `${fname}.${ext}`;
     // v0.7.102: prime the title input with the auto-generated name
     const titleInput = $('tcTakeTitleInput');
+    this._wireTakeFields();
+    this._lastFname = fname;
+    this._lastTitle = '';
     if (titleInput) {
       titleInput.value = fname;
-      // Update every download link's .download attribute when the user types
-      if (!titleInput._wired) {
-        titleInput.addEventListener('input', () => {
-          const newName = titleInput.value.trim() || fname;
-          const map = {
-            tcDownloadBtn: '.webm',
-            tcDownloadVtt: '.vtt',
-            tcDownloadMd: '.md',
-            tcDownloadCsv: '-sensors.csv',
-          };
-          Object.entries(map).forEach(([id, suffix]) => {
-            const el = $(id);
-            if (!el) return;
-            // Strip any existing extension from the user-entered name
-            const base = newName.replace(/\.(webm|mp4|vtt|md)$/, '').replace(/-sensors\.csv$/, '');
-            // Determine actual extension from what's already in the href's download
-            const currentExt = (el.download || '').match(/\.(\w+)$/);
-            if (currentExt) el.download = base + currentExt[0];
-            else el.download = base + suffix;
-          });
-        });
-        titleInput._wired = true;
-      }
     }
     // v0.7.129: post-recording journal notes textarea
     const notesArea = $('tcTakeNotes');
     if (notesArea) {
       notesArea.value = '';
-      if (!notesArea._wired) {
-        notesArea.addEventListener('input', () => {
-          if (History.entries && History.entries.length > 0) {
-            History.entries[0].notes = notesArea.value;
-            History.save();
-          }
-          // Regenerate the .md download to include updated notes
-          const dlMd2 = $('tcDownloadMd');
-          if (dlMd2) {
-            const curName = (titleInput ? titleInput.value.trim() : '') || 'noorcast-take';
-            const md2 = Chapters.toMarkdown(curName, notesArea.value);
-            const mdBlob2 = new Blob([md2], { type: 'text/markdown' });
-            const mdUrl2 = URL.createObjectURL(mdBlob2);
-            dlMd2.href = mdUrl2;
-          }
-        });
-        notesArea._wired = true;
-      }
     }
     // Chapters VTT
     const vtt = Chapters.toVTT();
@@ -9602,7 +10393,7 @@ const Recorder = {
     const dlVtt = $('tcDownloadVtt');
     dlVtt.href = vttUrl; dlVtt.download = `${fname}.vtt`;
     // v0.7.51: markdown chapter list as an additional download format
-    const mdContent = Chapters.toMarkdown(fname);
+    const mdContent = Chapters.toMarkdown(fname, '');  // new take: no notes yet
     const mdBlob = new Blob([mdContent], { type: 'text/markdown' });
     const mdUrl = URL.createObjectURL(mdBlob);
     this._prevUrls.push(mdUrl);
@@ -9637,6 +10428,7 @@ const Recorder = {
 
     // v0.7.174: SRT caption export
     const srtBlob = LiveCaptions.exportSrt();
+    if (!srtBlob && $('tcDownloadSrt')) $('tcDownloadSrt').style.display = 'none';  // was the previous take's file
     if (srtBlob) {
       const srtUrl = URL.createObjectURL(srtBlob);
       this._prevUrls.push(srtUrl);
@@ -9672,10 +10464,10 @@ const Recorder = {
     // v0.9.3: in 9:16 mode, surface a Reels trim button when the take exceeds 90 s
     try { ReelsTrim.checkLastTake(); } catch {}
     // v0.9.17: Kids-mode MISSION COMPLETE stats card — fun + informative.
-    try { KidsMode.renderMissionCard?.(blob, this.elapsed()); } catch {}
+    try { KidsMode.renderMissionCard?.({ size: takeBytes }, this.elapsed()); } catch {}
 
     // v0.6.0: snapshot stats for the BadgeCard generator
-    BadgeCard.capture(blob, this.elapsed());
+    BadgeCard.capture({ size: takeBytes }, this.elapsed());
 
     // v0.9.2: Reels post-record helper — when in 9:16 mode, surface a one-click
     // ffmpeg trim command + Reels checklist so the user can ship to FB/IG.
@@ -9715,7 +10507,7 @@ const Recorder = {
     // v0.7.31: render clickable chapter list under the take video
     ChapterList.render(Chapters.items, $('tcTakeVideo'));
     // v0.7.34: decode + render audio waveform strip (async)
-    Waveform.render(blob, $('tcTakeVideo'));
+    if (!this._savedToDisk) Waveform.render(blob, $('tcTakeVideo'));
 
     // v0.7.28: push this take to the history log. Metadata only (name,
     // duration, size, badge/scene counts). No blob, no frames — tiny
@@ -9726,7 +10518,7 @@ const Recorder = {
       durSec: Math.round(this.elapsed() / 1000),
       scenes: Badges.scenesUsed ? Badges.scenesUsed.size : 0,
       badges: Badges.unlocked ? Badges.unlocked.size : 0,
-      size: blob.size,
+      size: takeBytes,
       pauses: this.pauseCount || 0,  // v0.7.88
     });
     // v0.9.20: Pro discoverability nudge after the 10th save in Kids mode
@@ -9780,8 +10572,12 @@ const Recorder = {
     try { DailyGoal.celebrate(); } catch (e) { log('daily goal error: ' + e.message, 'error'); }
 
     // trigger auto-download of webm
-    setTimeout(() => dl.click(), 200);
-    log(`${t('recStopped')} — ${(blob.size / 1024 / 1024).toFixed(1)} MB`, 'success');
+    if (!this._savedToDisk) Workspace.saveTake(blob);
+    // v0.10.14: disk takes are already saved (this used to download an extra
+    // 0-byte file); timelapse takes download their sped-up version instead.
+    if (this._timelapseTake && !this._savedToDisk) Timelapse.exportSpedUp(blob, this._timelapseTake, fname);
+    else if (!this._savedToDisk) setTimeout(() => dl.click(), 200);
+    log(`${t('recStopped')} — ${(takeBytes / 1024 / 1024).toFixed(1)} MB`, 'success');
     showToast('🎉 ' + t('recStopped'), 2500);
     Sfx.play('stop');
     Confetti.burst();
@@ -9794,6 +10590,74 @@ const Recorder = {
     this.resetSceneState();
   },
 
+  _wireTakeFields() {
+    const titleInput = $('tcTakeTitleInput'), notesArea = $('tcTakeNotes');
+    if (titleInput) {
+      // Update every download link's .download attribute when the user types
+      if (!titleInput._wired) {
+        titleInput.addEventListener('input', () => {
+          const newName = titleInput.value.trim() || this._lastFname;
+          this._lastTitle = titleInput.value.trim();
+          const map = {
+            tcDownloadBtn: '.webm',
+            tcDownloadVtt: '.vtt',
+            tcDownloadMd: '.md',
+            tcDownloadCsv: '-sensors.csv',
+            tcDownloadSrt: '.srt',
+            tcDownloadThumb: '-thumbnail.png',
+          };
+          Object.entries(map).forEach(([id, suffix]) => {
+            const el = $(id);
+            if (!el) return;
+            // Strip any existing extension from the user-entered name
+            const base = newName.replace(/\.(webm|mp4|vtt|md|srt)$/, '').replace(/-sensors\.csv$/, '');
+            // Determine actual extension from what's already in the href's download
+            const currentExt = (el.download || '').match(/\.(\w+)$/);
+            if (currentExt && !suffix.startsWith('-')) el.download = base + currentExt[0];
+            else el.download = base + suffix;
+          });
+        });
+        titleInput._wired = true;
+      }
+    }
+    if (notesArea) {
+      if (!notesArea._wired) {
+        notesArea.addEventListener('input', () => {
+          if (History.entries && History.entries.length > 0) {
+            History.entries[0].notes = notesArea.value;
+            History.save();
+          }
+          // Regenerate the .md download to include updated notes
+          const dlMd2 = $('tcDownloadMd');
+          if (dlMd2) {
+            const curName = (titleInput ? titleInput.value.trim() : '') || 'noorcast-take';
+            const md2 = Chapters.toMarkdown(curName, notesArea.value);
+            const mdBlob2 = new Blob([md2], { type: 'text/markdown' });
+            const mdUrl2 = URL.createObjectURL(mdBlob2);
+            (this._prevUrls = this._prevUrls || []).push(mdUrl2);
+            dlMd2.href = mdUrl2;
+          }
+        });
+        notesArea._wired = true;
+      }
+    }
+  },
+
+  /* v0.10.14: after a stream-to-disk take, point the preview, download link,
+     trim and analysis tools at the real file (they used to get an empty blob). */
+  _attachDiskTake(file) {
+    const url = URL.createObjectURL(file);
+    (this._prevUrls = this._prevUrls || []).push(url);
+    this._lastBlob = file;
+    const video = $('tcTakeVideo');
+    video.src = url;
+    $('tcDownloadBtn').href = url;
+    SilenceTrim.checkLastTake();
+    try { ReelsTrim.checkLastTake(); } catch {}
+    Waveform.render(file, video);
+    if (this._timelapseTake) Timelapse.exportSpedUp(file, this._timelapseTake, this._lastFname);
+  },
+
   /* Reset visual state that shouldn't leak between takes */
   resetSceneState() {
     this.frozen = false;
@@ -9802,12 +10666,15 @@ const Recorder = {
     if (Whiteboard.on) Whiteboard.toggle();
     Whiteboard.clear();
     if (Laser.on) Laser.toggle();
-    TextOverlays.items = [];
+    // v0.10.15: titles you placed stay for the next take; only temporary ones go
+    TextOverlays.items = TextOverlays.items.filter(i => i.pinned);
   },
 
   elapsed() {
     if (!this.startTime) return 0;
-    const now = this.state === 'paused' ? this.pausedAt : Date.now();
+    // v0.10.14: freeze at the stop time — the value kept growing afterwards
+    const now = this.state === 'paused' ? this.pausedAt
+              : (this.state === 'idle' && this._stoppedAt) ? this._stoppedAt : Date.now();
     return Math.max(0, now - this.startTime - this.pausedDuration);
   },
 
@@ -9873,7 +10740,7 @@ const Recorder = {
    Called from a take-panel button "✨ Auto-chapter from transcript". */
 const AutoChapters = {
   PAUSE_SEC: 3.0,
-  CUE_WORDS_RE: /^(now|next|okay|so|alright|first|second|third|then|finally|let'?s|let me|moving on|switching to|maintenant|alors|ensuite|d'abord|enfin|passons|الآن|التالي|حسناً|أوّلاً|ثانياً|ثالثاً|أخيراً)\b/i,
+  CUE_WORDS_RE: /^(now|next|okay|so|alright|first|second|third|then|finally|let'?s|let me|moving on|switching to|maintenant|alors|ensuite|d'abord|enfin|passons|الآن|التالي|حسناً|أوّلاً|ثانياً|ثالثاً|أخيراً)(?![\p{L}\p{M}])/iu,
   MIN_GAP_BETWEEN_CHAPTERS: 8,  // never put two auto-chapters within 8 s
 
   /* Returns proposed chapters [{time, label}] from the SRT entries
@@ -9941,6 +10808,7 @@ const AutoChapters = {
     if (added > 0) {
       // Re-render the chapter list under the take video so the user sees them
       try { ChapterList?.render?.(Chapters.items, $('tcTakeVideo')); } catch {}
+      Chapters.refreshDownloads();
       showToast(`✨ Added ${added} auto-chapter${added === 1 ? '' : 's'} from your speech`, 3000);
     } else {
       showToast('✨ Auto-chapters all overlap with manual ones — no new entries added.', 3500);
@@ -9962,19 +10830,23 @@ const Chapters = {
   },
 
   fmtTime(s) {
+    s = Math.round(s * 1000) / 1000;   // avoid 59.9996 → "60.000"
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
     const sec = (s % 60).toFixed(3);
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${sec.padStart(6, '0')}`;
   },
 
-  toVTT() {
+  toVTT(endSec) {
     if (this.items.length === 0) return 'WEBVTT\n\n';
     let out = 'WEBVTT\n\n';
-    const end = Recorder.elapsed() / 1000;
-    this.items.forEach((c, i) => {
-      const next = i + 1 < this.items.length ? this.items[i + 1].time : end;
-      out += `${this.fmtTime(c.time)} --> ${this.fmtTime(next)}\n${c.label}\n\n`;
+    const end = endSec ?? Recorder.elapsed() / 1000;
+    // v0.10.14: soft-rewind markers are added out of order — VTT needs them sorted
+    const items = this.items.slice().sort((a, b) => a.time - b.time);
+    items.forEach((c, i) => {
+      const next = Math.max(c.time + 0.001, i + 1 < items.length ? items[i + 1].time : end);
+      const label = String(c.label || '').replace(/[\r\n]+/g, ' ').replace(/-->/g, '→');
+      out += `${Chapters.fmtTime(c.time)} --> ${Chapters.fmtTime(next)}\n${label}\n\n`;
     });
     return out;
   },
@@ -9985,7 +10857,7 @@ const Chapters = {
     if (this.items.length === 0) {
       out += '_No chapters_\n';
     } else {
-      this.items.forEach((c, _i) => {
+      this.items.slice().sort((a, b) => a.time - b.time).forEach((c, _i) => {
         const mm = Math.floor(c.time / 60);
         const ss = Math.floor(c.time % 60);
         const stamp = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
@@ -10006,11 +10878,25 @@ const Chapters = {
       });
     }
     // v0.7.129: append teacher notes if present
-    const n = notes || (History.entries && History.entries.length > 0 ? History.entries[0].notes : '');
+    const n = notes !== undefined ? notes : (History.entries && History.entries.length > 0 ? History.entries[0].notes : '');
     if (n && n.trim()) {
       out += '\n## Notes\n\n' + n.trim() + '\n';
     }
     return out;
+  },
+
+  /* v0.10.14: chapters changed after the take — rebuild the .vtt / .md links */
+  refreshDownloads() {
+    const urls = (Recorder._prevUrls = Recorder._prevUrls || []);
+    const set = (id, text, type) => {
+      const a = $(id);
+      if (!a) return;
+      const url = URL.createObjectURL(new Blob([text], { type }));
+      urls.push(url);
+      a.href = url;
+    };
+    set('tcDownloadVtt', this.toVTT(), 'text/vtt');
+    set('tcDownloadMd', this.toMarkdown($('tcTakeTitleInput')?.value.trim() || Recorder._lastFname, $('tcTakeNotes')?.value || ''), 'text/markdown');
   },
 
   addMarker() {
@@ -10062,7 +10948,9 @@ const Waveform = {
       // decodeAudioData wants an ArrayBuffer. Works with webm/mp4 blobs.
       const buf = await blob.arrayBuffer();
       const ac = new (window.AudioContext || window.webkitAudioContext)();
-      const audioBuf = await ac.decodeAudioData(buf.slice(0));
+      let audioBuf;
+      try { audioBuf = await ac.decodeAudioData(buf); }
+      catch (e) { ac.close().catch(() => {}); throw e; }
       this.duration = audioBuf.duration;
       const ch = audioBuf.getChannelData(0);
       const W = canvas.width;
@@ -10280,25 +11168,15 @@ const Spotlight = {
 
   render(ctx, W, H) {
     if (!this.enabled) return;
-    // Draw a full-canvas dim layer with a radial "hole" around the cursor.
-    // Use a radial gradient with destination-out composition so the hole
-    // is transparent and everything else is darkened.
+    // Dim everything except a soft circle around the cursor. (destination-out
+    // can't be used here: it would punch a black hole in the opaque stage.)
     ctx.save();
-    ctx.fillStyle = `rgba(0, 0, 0, ${this.DARKNESS})`;
-    ctx.fillRect(0, 0, W, H);
-    // Cut a circular hole
-    ctx.globalCompositeOperation = 'destination-out';
-    const grad = ctx.createRadialGradient(
-      this.x, this.y, 0,
-      this.x, this.y, this.RADIUS
-    );
-    grad.addColorStop(0,    'rgba(0, 0, 0, 1)');
-    grad.addColorStop(0.7,  'rgba(0, 0, 0, 0.9)');
-    grad.addColorStop(1,    'rgba(0, 0, 0, 0)');
+    const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.RADIUS);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(0.75, 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(1, `rgba(0, 0, 0, ${this.DARKNESS})`);
     ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, this.RADIUS, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(0, 0, W, H);
     ctx.restore();
     // Draw a thin bright ring around the hole so it pops
     ctx.save();
@@ -10503,6 +11381,16 @@ const Whiteboard = {
   eraser: false,
 
   setup() {
+    // v0.10.14: the picker's colors, thicknesses, eraser and clear were never wired
+    $('tcWbPicker')?.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.color) this.setColor(b.dataset.color);
+      else if (b.dataset.thickness) this.setThickness(parseInt(b.dataset.thickness, 10));
+      else if (b.id === 'tcWbEraserBtn') this.toggleEraser();
+      else if (b.id === 'tcWbClearBtn') this.clear();
+    });
+    this._refreshUI();
     const stage = $('tcStage');
     const toStageXY = (e) => {
       const r = stage.getBoundingClientRect();
@@ -10518,9 +11406,7 @@ const Whiteboard = {
       this.drawing = true;
       [this.lastX, this.lastY] = toStageXY(e);
     });
-    stage.addEventListener('mousemove', (e) => {
-      if (!this.drawing) return;
-      const [x, y] = toStageXY(e);
+    const strokeTo = (x, y) => {
       const c = Engine.overlayCtx;
       c.save();
       if (this.eraser) {
@@ -10540,6 +11426,10 @@ const Whiteboard = {
       c.stroke();
       c.restore();
       this.lastX = x; this.lastY = y;
+      Workspace.drawDirty = true;
+    };
+    stage.addEventListener('mousemove', (e) => {
+      if (this.drawing) strokeTo(...toStageXY(e));
     });
     // Stop on mouseup anywhere (covers mouse leaving stage mid-stroke)
     window.addEventListener('mouseup', () => { this.drawing = false; });
@@ -10548,6 +11438,7 @@ const Whiteboard = {
     stage.addEventListener('touchstart', (e) => {
       if (!this.on) return;
       if (e.touches.length > 1) return;
+      if (e.target.closest && e.target.closest('.tc-wb-picker')) return;
       e.preventDefault();
       const t = e.touches[0];
       this.drawing = true;
@@ -10558,17 +11449,7 @@ const Whiteboard = {
       if (e.touches.length > 1) return;
       e.preventDefault();
       const t = e.touches[0];
-      const [x, y] = toStageXY({ clientX: t.clientX, clientY: t.clientY });
-      const c = Engine.overlayCtx;
-      c.strokeStyle = '#fbbf24';  // match the existing mouse draw
-      c.lineWidth = 8;
-      c.lineCap = 'round';
-      c.lineJoin = 'round';
-      c.beginPath();
-      c.moveTo(this.lastX, this.lastY);
-      c.lineTo(x, y);
-      c.stroke();
-      this.lastX = x; this.lastY = y;
+      strokeTo(...toStageXY({ clientX: t.clientX, clientY: t.clientY }));
     }, { passive: false });
     window.addEventListener('touchend', () => { this.drawing = false; });
   },
@@ -10606,7 +11487,7 @@ const Whiteboard = {
     log(this.on ? t('drawOn') : t('drawOff'), 'info');
     if (this.on) showToast(t('drawHint'), 4000);
   },
-  clear() { Engine.overlayCtx.clearRect(0, 0, Engine.width, Engine.height); }
+  clear() { Engine.overlayCtx.clearRect(0, 0, Engine.width, Engine.height); Workspace.drawDirty = true; }
 };
 
 /* Drag — click-drag a source on the stage to reposition it. Marks the
@@ -10686,6 +11567,7 @@ const MultiSelect = {
       ny = Math.max(0, Math.min(H - s.h, ny));
       s.x = nx;
       s.y = ny;
+      if (!s.custom) s._autoPin = true;
       s.custom = true;
     }
     if (this.sources.length) Engine.onSourcesChanged();
@@ -10932,6 +11814,10 @@ const Drag = {
       const it = TextOverlays.items[i];
       if (this._insideRect(it, mx, my)) return { kind: 'text', ref: it };
     }
+    // 4a. v0.10.14: handles of the selected source win — a round camera's corner
+    // handles lie outside the circle, so it could never be resized from them
+    const sel = Engine.sources.find(s => s.id === this.selectedSourceId);
+    if (sel && sel.type !== 'mic' && sel.visible && !sel.hidden && this._nearCorner(sel, mx, my) >= 0) return { kind: 'source', ref: sel };
     // 4. Sources (reverse, respecting shape)
     const srcs = Engine.sources;
     for (let i = srcs.length - 1; i >= 0; i--) {
@@ -11028,7 +11914,9 @@ const Drag = {
     // v0.7.138: Shift+click on a source toggles it in/out of multi-select.
     // Normal click replaces the selection entirely.
     if (kind === 'source') {
-      if (e.shiftKey) {
+      // Shift on a handle of the selected source = free stretch, not multi-select
+      const onHandle = ref.id === this.selectedSourceId && this._nearCorner(ref, mx, my) >= 0;
+      if (e.shiftKey && !onHandle) {
         if (MultiSelect.has(ref)) {
           MultiSelect.remove(ref);
         } else {
@@ -11067,6 +11955,7 @@ const Drag = {
     if (corner >= 0) {
       // v0.7.138: resize always acts on a single source, clear multi-select
       MultiSelect.clear();
+      LayoutHistory.captureBefore();
       this.state = {
         kind, ref, mode: 'resize', corner,
         startX: ref.x, startY: ref.y, startW: ref.w, startH: ref.h,
@@ -11079,6 +11968,7 @@ const Drag = {
         showToast('↔ ' + t('freeResize'), 1200);
       }
     } else {
+      LayoutHistory.captureBefore();
       this.state = {
         kind, ref, mode: 'move', corner: -1,
         offsetX: mx - ref.x, offsetY: my - ref.y,
@@ -11210,7 +12100,7 @@ const Drag = {
         MultiSelect.moveAll(dx, dy);
       } else {
         ref.x = nx; ref.y = ny;
-        if (s.kind === 'source') { ref.custom = true; Engine.onSourcesChanged(); }
+        if (s.kind === 'source') { if (!ref.custom) ref._autoPin = true; ref.custom = true; Engine.onSourcesChanged(); }
         // v0.7.180: debounced saves during drag (write-storm mitigation)
         if (s.kind === 'sensorOverlay') { Sensors._overlayX = nx; Sensors._overlayY = ny; Sensors._saveOverlayPosSoon(); }
         if (s.kind === 'watermark') { Watermark.x = nx; Watermark.y = ny; Watermark._customPos = true; Watermark._saveSoon(); }
@@ -11268,6 +12158,8 @@ const Drag = {
       } else if (s.kind === 'source') {
         ref.x = newX; ref.y = newY;
         ref.w = newW; ref.h = newH;
+        if (!isEdge && (e.shiftKey || s.freeResize)) ref.fit = 'stretch';   // Shift = stretch on purpose
+        if (!ref.custom && s.kind === 'source') ref._autoPin = true;
         ref.custom = true;
         Engine.onSourcesChanged();
       } else if (s.kind === 'brandLogo') {
@@ -11333,17 +12225,20 @@ const Drag = {
   },
 
   /* Pin/unpin + reset (source-only controls, unchanged from v0.4.0) */
+  isPinned(s) { return !!s.custom && !s._autoPin; },   // 📌 = fixed in every scene
   togglePin(id) {
     const src = Engine.sources.find(s => s.id === id);
     if (!src) return;
-    src.custom = !src.custom;
+    src.custom = !Drag.isPinned(src);
+    src._autoPin = false;
     Engine.onSourcesChanged();
     if (!src.custom) Scenes.reapply();
     log(src.custom ? `📌 pinned: ${src.label}` : `🔓 unpinned: ${src.label}`, 'info');
   },
 
   resetAll() {
-    Engine.sources.forEach(s => { s.custom = false; });
+    Engine.sources.forEach(s => { s.custom = false; s._autoPin = false; });
+    Scenes._moved = {};
     Scenes.reapply();
     Engine.onSourcesChanged();
     log('🔓 layout reset', 'info');
@@ -11544,7 +12439,8 @@ const Brand = {
       this.logo._originalDataUrl = e.target.result;
       this._recomputeLogo();
       this.save();
-      showToast(t('brandLogoLoaded'), 2000);
+      if (silentGet('tc-brand-logo') === this.logo._originalDataUrl) showToast(t('brandLogoLoaded'), 2000);
+      else showToast('⚠ ' + t('storageFull'), 4000);
     };
     reader.readAsDataURL(file);
   },
@@ -11938,7 +12834,7 @@ const SafeZone = {
   render(ctx, W, H) {
     if (!this.visible) return;
     // Don't bake into recording — editor-only guide
-    if (typeof Recorder !== 'undefined' && Recorder.state === 'recording') return;
+    if (typeof Recorder !== 'undefined' && Recorder.state !== 'idle') return;
     // Only meaningful for vertical canvases (9:16, 4:5, etc.)
     if (H <= W) return;
     ctx.save();
@@ -12242,9 +13138,9 @@ const SourceLabels = {
       s.type !== 'mic' && s.visible !== false && !s.hidden && (s.type === 'shape' || s.type === 'image' || (s.video && s.video.readyState >= 2))
     );
 
-    const fontSize = 13;
-    const padX = 7;
-    const padY = 4;
+    const fontSize = 28;   // canvas px: 13 was unreadable once scaled down
+    const padX = 12;
+    const padY = 7;
     ctx.font = `bold ${fontSize}px sans-serif`;
     ctx.textBaseline = 'bottom';
 
@@ -13183,6 +14079,8 @@ const Trim = {
       // Don't swallow typing in inputs (sliders are OK since they use arrow keys anyway)
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' && e.target.type === 'text') return;
+      // Enter/Space on a focused button must press that button (Enter on Cancel exported)
+      if (tag === 'BUTTON' && (e.key === 'Enter' || e.code === 'Space')) return;
       const v = $('tcTrimVideo');
       if (!v) return;
       if (e.code === 'Space') {
@@ -13218,7 +14116,21 @@ const Trim = {
     }
   },
 
+  /* v0.10.14: any failure used to leave `encoding` stuck, blocking every retry */
   async exportTrimmed() {
+    if (this.encoding) return;
+    try {
+      await this._exportTrimmed();
+    } catch (e) {
+      log(`✗ exportTrimmed failed: ${e && e.message || e}`, 'error');
+      showToast(t('recEmpty'), 4000);
+      $('tcTrimProgress').style.display = 'none';
+    } finally {
+      this.encoding = false;
+    }
+  },
+
+  async _exportTrimmed() {
     if (this.encoding) return;
     if (this.outTime - this.inTime < 0.2) { showToast(t('trimTooShort'), 2500); return; }
     this.encoding = true;
@@ -13229,7 +14141,9 @@ const Trim = {
 
     const srcVideo = document.createElement('video');
     srcVideo.src = URL.createObjectURL(this.srcBlob);
-    srcVideo.muted = true;   // routed via Web Audio, we don't want a speaker dupe
+    // v0.10.14: must NOT be muted — a muted element feeds silence into Web Audio,
+    // so exports had no sound. createMediaElementSource already keeps it off the speakers.
+    srcVideo.muted = false;
     srcVideo.playsInline = true;
     await new Promise(r => srcVideo.addEventListener('loadedmetadata', r, { once: true }));
     // Nudge duration for blob URLs that report Infinity
@@ -13288,13 +14202,13 @@ const Trim = {
       const progress = Math.min(1, (srcVideo.currentTime - inT) / duration);
       progBar.style.width = (progress * 100).toFixed(1) + '%';
       if (srcVideo.currentTime >= outT || srcVideo.ended) {
-        cancelAnimationFrame(rafId);
+        FrameClock.cancel(rafId);
         srcVideo.pause();
         try { rec.requestData(); } catch {}
         rec.stop();
         return;
       }
-      rafId = requestAnimationFrame(loop);
+      rafId = FrameClock.request(loop);
     };
     loop();
 
@@ -13331,7 +14245,7 @@ const Trim = {
       .filter(c => c.time >= 0 && c.time <= duration);
     const vttItems = Chapters.items.slice();
     Chapters.items = adjusted;
-    const vtt = Chapters.toVTT.call({ items: adjusted, fmtTime: Chapters.fmtTime });
+    const vtt = Chapters.toVTT.call({ items: adjusted }, duration);
     Chapters.items = vttItems;  // restore
     if (adjusted.length) {
       const vttBlob = new Blob([vtt], { type: 'text/vtt' });
@@ -13453,7 +14367,21 @@ const SilenceTrim = {
     }
   },
 
+  /* v0.10.14: any failure used to leave `encoding` stuck, blocking every retry */
   async exportCleaned() {
+    if (this.encoding) return;
+    try {
+      await this._exportCleaned();
+    } catch (e) {
+      log(`✗ exportCleaned failed: ${e && e.message || e}`, 'error');
+      showToast(t('recEmpty'), 4000);
+      const b = $('tcSilenceTrimBtn'); if (b) b.disabled = false;
+    } finally {
+      this.encoding = false;
+    }
+  },
+
+  async _exportCleaned() {
     if (this.encoding) return;
     if (!this.keepRanges || !Recorder._lastBlob) return;
     this.encoding = true;
@@ -13463,7 +14391,7 @@ const SilenceTrim = {
 
     const srcVideo = document.createElement('video');
     srcVideo.src = URL.createObjectURL(Recorder._lastBlob);
-    srcVideo.muted = true;
+    srcVideo.muted = false;  // muted = silent export (see Trim)
     srcVideo.playsInline = true;
     await new Promise(r => srcVideo.addEventListener('loadedmetadata', r, { once: true }));
     if (!isFinite(srcVideo.duration)) {
@@ -13512,19 +14440,21 @@ const SilenceTrim = {
     let rafId;
     const pumpRange = async (ri) => {
       const [rs, re] = this.keepRanges[ri];
+      if (rec.state === 'recording') rec.pause();   // don't record the seek gap
       srcVideo.currentTime = rs;
       await new Promise(r => srcVideo.addEventListener('seeked', r, { once: true }));
-      srcVideo.play();
+      await srcVideo.play();
+      if (rec.state === 'paused') rec.resume();
       await new Promise((resolve) => {
         const step = () => {
           ctx.drawImage(srcVideo, 0, 0, W, H);
           if (srcVideo.currentTime >= re || srcVideo.ended) {
             srcVideo.pause();
-            cancelAnimationFrame(rafId);
+            FrameClock.cancel(rafId);
             resolve();
             return;
           }
-          rafId = requestAnimationFrame(step);
+          rafId = FrameClock.request(step);
         };
         step();
       });
@@ -13594,7 +14524,21 @@ const ReelsTrim = {
     btn.disabled = false;
   },
 
+  /* v0.10.14: any failure used to leave `encoding` stuck, blocking every retry */
   async exportTrimmed() {
+    if (this.encoding) return;
+    try {
+      await this._exportTrimmed();
+    } catch (e) {
+      log(`✗ exportTrimmed failed: ${e && e.message || e}`, 'error');
+      showToast(t('recEmpty'), 4000);
+      const b = $('tcReelsTrimBtn'); if (b) b.disabled = false;
+    } finally {
+      this.encoding = false;
+    }
+  },
+
+  async _exportTrimmed() {
     if (this.encoding) return;
     if (!Recorder._lastBlob) return;
     const btn = $('tcReelsTrimBtn');
@@ -13604,7 +14548,7 @@ const ReelsTrim = {
 
     const srcVideo = document.createElement('video');
     srcVideo.src = URL.createObjectURL(Recorder._lastBlob);
-    srcVideo.muted = true;
+    srcVideo.muted = false;  // muted = silent export (see Trim)
     srcVideo.playsInline = true;
     await new Promise(r => srcVideo.addEventListener('loadedmetadata', r, { once: true }));
     if (!isFinite(srcVideo.duration)) {
@@ -13654,11 +14598,11 @@ const ReelsTrim = {
         ctx.drawImage(srcVideo, 0, 0, W, H);
         if (srcVideo.currentTime >= this.TARGET_SEC || srcVideo.ended) {
           srcVideo.pause();
-          cancelAnimationFrame(rafId);
+          FrameClock.cancel(rafId);
           resolve();
           return;
         }
-        rafId = requestAnimationFrame(step);
+        rafId = FrameClock.request(step);
       };
       step();
     });
@@ -13797,8 +14741,9 @@ const InstantReplay = {
 
       const outStream = canvas.captureStream(30);
       // Add audio from source video
+      let audioCtx = null;
       try {
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         const srcNode = audioCtx.createMediaElementSource(srcVideo);
         const dest = audioCtx.createMediaStreamDestination();
         srcNode.connect(dest);
@@ -13806,7 +14751,8 @@ const InstantReplay = {
         dest.stream.getAudioTracks().forEach(t => outStream.addTrack(t));
       } catch {}
 
-      const recorder = new MediaRecorder(outStream, { mimeType: 'video/webm; codecs=vp8,opus' });
+      const mime = Recorder.pickMime();
+      const recorder = new MediaRecorder(outStream, mime ? { mimeType: mime } : {});
       const chunks = [];
       recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
       recorder.start();
@@ -13843,13 +14789,13 @@ const InstantReplay = {
 
             if (srcVideo.currentTime >= clip.end || srcVideo.ended || srcVideo.paused) {
               srcVideo.pause();
-              cancelAnimationFrame(rafId);
+              FrameClock.cancel(rafId);
               resolve();
               return;
             }
-            rafId = requestAnimationFrame(step);
+            rafId = FrameClock.request(step);
           };
-          rafId = requestAnimationFrame(step);
+          rafId = FrameClock.request(step);
         });
       }
 
@@ -13858,8 +14804,9 @@ const InstantReplay = {
       await new Promise(r => { recorder.onstop = r; });
       srcVideo.pause();
       URL.revokeObjectURL(srcVideo.src);
+      try { audioCtx?.close(); } catch {}
 
-      const outBlob = new Blob(chunks, { type: 'video/webm' });
+      const outBlob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
       if (outBlob.size === 0) {
         showToast('❌ Replay encoding failed', 2500);
         this.encoding = false;
@@ -13872,12 +14819,13 @@ const InstantReplay = {
       const now = new Date();
       const pad = n => String(n).padStart(2, '0');
       a.href = url;
-      a.download = `noorcast-replay-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.webm`;
+      a.download = `noorcast-replay-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.${Recorder.extForMime(outBlob.type)}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
 
       const reelDur = clips.reduce((s, c) => s + (c.end - c.start), 0);
       log(`⚡ InstantReplay: ${reelDur.toFixed(1)}s highlight from ${duration.toFixed(0)}s recording`, 'success');
+      DailyChallenges._replayDone = true;
       showToast(`⚡ Highlight reel ready! (${reelDur.toFixed(0)}s)`, 4000);
       Confetti.burst();
     } catch (e) {
@@ -14013,11 +14961,12 @@ const BadgeCard = {
     ctx.fillText(`${t('slogan')}    ·    ${dt}`, 60, this.H - 60);
 
     // v0.7.39: badge card URL (for scanning / linking to the lesson).
-    // Text fallback — a full QR encoder would violate the single-file
-    // zero-dep mission. Teachers can set the URL in Settings > Brand.
+    // Teachers can set the URL in Settings > Brand. v0.10.15: with a QR code.
     let badgeUrl = '';
     badgeUrl = silentGet('tc-brand-url') || '';
     if (badgeUrl) {
+      const qr = QR.canvas(QRShare.normalize(badgeUrl), 170);
+      if (qr) ctx.drawImage(qr, canvas.width - qr.width - 24, 24);
       ctx.save();
       ctx.font = '18px ui-monospace, "Consolas", "Courier New", monospace';
       ctx.fillStyle = 'rgba(255, 255, 255, .75)';
@@ -14653,8 +15602,8 @@ const SourceContextMenu = {
       e.stopPropagation();
       const s = getSrc(); if (!s) return;
       // v0.7.35: flip both custom (scene override) and pinned (semantic flag)
-      const next = !s.custom;
-      s.custom = next;
+      const next = !Drag.isPinned(s);
+      s.custom = next; s._autoPin = false;
       s.pinned = next;
       showToast(next ? '📌 pinned' : '🔓 unpinned', 1400);
       Engine.onSourcesChanged();
@@ -14979,7 +15928,7 @@ const BulkDownload = {
       showToast(t('bulkNoTake') || '⚠ Aucun tuto à télécharger', 1800);
       return;
     }
-    const ids = ['tcDownloadBtn', 'tcDownloadVtt', 'tcDownloadMd', 'tcDownloadCsv'];
+    const ids = ['tcDownloadBtn', 'tcDownloadVtt', 'tcDownloadMd', 'tcDownloadCsv', 'tcDownloadSrt', 'tcDownloadThumb'];
     let fired = 0;
     ids.forEach((id, i) => {
       const el = $(id);
@@ -15042,6 +15991,7 @@ const ShareTake = {
 
 /* Snapshot — download current canvas as PNG */
 function snapshot() {
+  DailyChallenges._snapshotTaken = true;
   // v0.7.191: camera flash effect
   CanvasFlair.flash();
   // v0.7.54: if annotation mode is on, open the modal instead of
@@ -15243,6 +16193,7 @@ const SnapshotGallery = {
     } catch {}
     const thumbDataUrl = thumbCanvas.toDataURL('image/png');
     this.entries.push({ id, blob, url, thumbDataUrl, at: Date.now() });
+    this.dirty = true;
     if (this.entries.length > this.MAX) {
       const dropped = this.entries.shift();
       try { URL.revokeObjectURL(dropped.url); } catch {}
@@ -15255,6 +16206,7 @@ const SnapshotGallery = {
     if (idx < 0) return;
     try { URL.revokeObjectURL(this.entries[idx].url); } catch {}
     this.entries.splice(idx, 1);
+    this.dirty = true;
     this.render();
   },
 
@@ -15392,7 +16344,7 @@ const LayoutHistory = {
       shape: s.shape,
       visible: s.visible,
       hidden: s.hidden,
-      custom: s.custom,
+      custom: s.custom, _autoPin: !!s._autoPin, fit: s.fit,
       borderColor: s.borderColor || '',
       borderWidth: s.borderWidth || 0,
       shadowColor: s.shadowColor || '#000000',
@@ -15405,6 +16357,12 @@ const LayoutHistory = {
       badgeText: s.badgeText || '',
       badgeColor: s.badgeColor || '#e74c3c',
     }));
+  },
+
+  /* v0.10.14: called when a drag starts — records the layout as it was, so the
+     very first move can be undone (undo used to need a second move) */
+  captureBefore() {
+    if (JSON.stringify(this.stack[this.cursor]) !== JSON.stringify(this._snapshot())) this.capture();
   },
 
   capture() {
@@ -15447,7 +16405,7 @@ const LayoutHistory = {
       s.shape = entry.shape;
       s.visible = entry.visible;
       s.hidden = entry.hidden;
-      s.custom = entry.custom;
+      s.custom = entry.custom; s._autoPin = entry._autoPin; s.fit = entry.fit;
       s.borderColor = entry.borderColor || '';
       s.borderWidth = entry.borderWidth || 0;
       s.shadowColor = entry.shadowColor || '#000000';
@@ -15650,7 +16608,7 @@ const GuidedTour = {
     let tipLeft = r.left + r.width / 2 - tipW / 2;
     tipLeft = Math.max(16, Math.min(window.innerWidth - tipW - 16, tipLeft));
     tip.style.left = tipLeft + 'px';
-    tip.style.top = tipTop + 'px';
+    tip.style.top = Math.max(12, tipTop) + 'px';
     tip.querySelector('.tc-tour-title').textContent = t(step.titleKey);
     tip.querySelector('.tc-tour-body').textContent = t(step.bodyKey);
     tip.querySelector('.tc-tour-progress').textContent = `${this.idx + 1} / ${this.steps.length}`;
@@ -16446,7 +17404,7 @@ const TextStamps = {
     if (this._popupEl) { this._closePopup(); return; }
     const popup = document.createElement('div');
     popup.className = 'tc-textstamp-popup';
-    popup.style.cssText = 'position:absolute;z-index:9999;background:var(--bg-2,#1e1e2e);border:1px solid var(--border,#444);border-radius:8px;padding:8px;display:flex;gap:6px;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.4)';
+    popup.style.cssText = 'position:fixed;z-index:9999;background:var(--bg-2,#1e1e2e);border:1px solid var(--border,#444);border-radius:8px;padding:8px;display:flex;gap:6px;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.4)';
 
     const input = document.createElement('input');
     input.type = 'text';
@@ -16683,7 +17641,7 @@ const SilenceWatch = {
 
   stop() {
     this.running = false;
-    if (this._rafId) cancelAnimationFrame(this._rafId);
+    if (this._rafId) FrameClock.cancel(this._rafId);
     const chip = $('tcSilenceChip');
     if (chip) chip.classList.remove('show');
   },
@@ -16711,7 +17669,7 @@ const SilenceWatch = {
         }
       }
     }
-    this._rafId = requestAnimationFrame(() => this._tick());
+    this._rafId = FrameClock.request(() => this._tick());
   },
 };
 
@@ -16723,21 +17681,21 @@ const SilenceWatch = {
    (soft mode) or firing Recorder.stop() (hard auto-stop mode). All state
    is persisted in localStorage so the next session reopens with the same
    target. Default OFF. */
-/* v0.7.95: timelapse mode — record at a reduced canvas captureStream fps so
-   the resulting video has fewer frames per real second. Played back at the
-   normal browser rate, content appears N× sped up. The trick is purely in
-   the captureStream(fps) parameter — Engine.render keeps drawing at the
-   browser's natural rAF rate, but MediaRecorder only samples the canvas at
-   `30 / multiplier` Hz. */
+/* Timelapse mode. v0.10.14: capturing at a lower fps never sped anything up —
+   MediaRecorder timestamps are real time, so the result was a normal-speed,
+   choppy video. The take is now recorded normally and re-encoded N× faster
+   after Stop. The original stays available from the Download button. */
 const Timelapse = {
   enabled: false,
+  encoding: false,
+  MAX: 16,        // browsers refuse video.playbackRate above 16
   multiplier: 4,  // speedup factor
 
   load() {
     try {
       this.enabled = silentGet('tc-timelapse') === '1';
       const m = parseFloat(silentGet('tc-timelapse-mult'));
-      if (!isNaN(m)) this.multiplier = Math.max(2, Math.min(20, m));
+      if (!isNaN(m)) this.multiplier = Math.max(2, Math.min(this.MAX, m));
     } catch {}
   },
   setEnabled(v) {
@@ -16745,14 +17703,73 @@ const Timelapse = {
     silentSet('tc-timelapse', v ? '1' : '0');
   },
   setMultiplier(m) {
-    this.multiplier = Math.max(2, Math.min(20, parseFloat(m) || 4));
+    this.multiplier = Math.max(2, Math.min(this.MAX, parseFloat(m) || 4));
     silentSet('tc-timelapse-mult', String(this.multiplier));
   },
 
-  // Returns the fps to pass to canvas.captureStream() based on current settings.
-  // Normal: 30 fps. Timelapse: 30 / multiplier (e.g. 7.5 fps at 4×).
+  // v0.10.14: honours the quality preset (the 60 fps "Max" preset recorded at 30)
   getCaptureFps() {
-    return this.enabled ? (30 / this.multiplier) : 30;
+    return RecordQuality.fps;
+  },
+
+  async exportSpedUp(blob, rate, fname) {
+    if (this.encoding) return;
+    this.encoding = true;
+    showToast(`⏩ Timelapse ×${rate}…`, 3000);
+    const v = document.createElement('video');
+    let ac = null;
+    try {
+      v.playsInline = true;
+      v.src = URL.createObjectURL(blob);
+      await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error('cannot read take')); });
+      const canvas = document.createElement('canvas');
+      canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+      const ctx = canvas.getContext('2d', { alpha: false });
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const dest = ac.createMediaStreamDestination();
+      ac.createMediaElementSource(v).connect(dest);
+      const silent = ac.createConstantSource();   // keepalive, see Engine.init
+      const gain = ac.createGain(); gain.gain.value = 0;
+      silent.connect(gain).connect(dest); silent.start();
+      const stream = new MediaStream([canvas.captureStream(30).getVideoTracks()[0], dest.stream.getAudioTracks()[0]]);
+      const mime = Recorder.pickMime();
+      const rec = new MediaRecorder(stream, { ...(mime && { mimeType: mime }), videoBitsPerSecond: RecordQuality.bitrate });
+      const chunks = [];
+      rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      const finished = new Promise(r => { rec.onstop = r; });
+      v.preservesPitch = false;
+      v.playbackRate = rate;
+      await v.play();
+      ctx.drawImage(v, 0, 0);
+      rec.start(250);
+      await new Promise((resolve) => {
+        const step = () => {
+          ctx.drawImage(v, 0, 0);
+          if (v.ended) { resolve(); return; }
+          FrameClock.request(step);
+        };
+        step();
+      });
+      rec.stop();
+      await finished;
+      const out = new Blob(chunks, { type: chunks[0]?.type || mime || 'video/webm' });
+      if (!out.size) throw new Error('empty output');
+      const url = URL.createObjectURL(out);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${fname}-timelapse-x${rate}.${Recorder.extForMime(out.type)}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      log(`⏩ timelapse ×${rate}: ${(out.size / 1024 / 1024).toFixed(1)} MB`, 'success');
+      showToast(`⏩ Timelapse ×${rate} ✓`, 3000);
+    } catch (e) {
+      log('✗ timelapse failed: ' + e.message, 'error');
+      if (!Recorder._savedToDisk) $('tcDownloadBtn')?.click();   // never lose the take
+    } finally {
+      this.encoding = false;
+      try { URL.revokeObjectURL(v.src); } catch {}
+      try { ac?.close(); } catch {}
+    }
   },
 };
 
@@ -16786,14 +17803,14 @@ const TimeGoal = {
     if (chip) chip.style.display = '';
   },
   stop() {
-    if (this._rafId) cancelAnimationFrame(this._rafId);
+    if (this._rafId) FrameClock.cancel(this._rafId);
     this._rafId = null;
     const chip = $('tcTimeGoalChip');
     if (chip) chip.style.display = 'none';
   },
 
   _tick() {
-    if (!this.enabled || Recorder.state !== 'recording') {
+    if (!this.enabled || (Recorder.state !== 'recording' && Recorder.state !== 'paused')) {
       this.stop();
       return;
     }
@@ -16820,7 +17837,7 @@ const TimeGoal = {
         Sfx.play('mark');
       }
     }
-    this._rafId = requestAnimationFrame(() => this._tick());
+    this._rafId = FrameClock.request(() => this._tick());
   },
 };
 
@@ -16830,8 +17847,9 @@ const TimeGoal = {
    prefix) to transcribe what the teacher is saying and draw it on
    the bottom of the canvas as a white-on-black subtitle card.
    Drawn ON the canvas (inside Engine.render) so it ends up IN the
-   recording — not teacher-only like the teleprompter. Zero network,
-   zero external API, no training data. Auto-restarts when Chrome
+   recording — not teacher-only like the teleprompter. Speech
+   recognition is the browser's: Chrome sends the mic audio to Google, so
+   this feature is NOT local-only. Auto-restarts when Chrome
    hits its ~50s silence timeout. */
 const LiveCaptions = {
   enabled: false,
@@ -16886,6 +17904,7 @@ const LiveCaptions = {
 
   start() {
     if (!this.supported() || !this.enabled || this.running) return;
+    speechNote();
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     this.recognition = new SR();
     this.recognition.continuous = true;
@@ -16906,9 +17925,13 @@ const LiveCaptions = {
         this.current = finalT.trim();
         this._lastFinalAt = performance.now();
         // v0.7.174: accumulate for SRT export
-        if (this.current && this._srtStart > 0) {
-          const now = (performance.now() - this._srtStart) / 1000;
-          this._srtEntries.push({ start: Math.max(0, now - 3), end: now, text: this.current });
+        // v0.10.14: use the recording clock (pauses made subtitles drift) and
+        // never overlap the previous entry
+        const rs = Recorder.state;
+        if (this.current && this._srtStart > 0 && rs !== 'paused') {
+          const now = rs === 'recording' ? Recorder.elapsed() / 1000 : (performance.now() - this._srtStart) / 1000;
+          const prevEnd = this._srtEntries.length ? this._srtEntries[this._srtEntries.length - 1].end : 0;
+          this._srtEntries.push({ start: Math.min(now, Math.max(0, now - 3, prevEnd)), end: now, text: this.current });
         }
       } else if (interim) {
         this.current = interim.trim();
@@ -17106,13 +18129,13 @@ const SensorTimeline = {
     this.recording = false;
   },
 
-  sample(v) {
+  sample(v, force = false) {
     if (!this.recording) return;
     const t = Recorder.elapsed() / 1000;
     // Throttle to ~20 Hz — accelerometer fires much faster than that,
     // and 20 samples/sec is plenty for tutorial correlation while
     // keeping the CSV file small.
-    if (t - this.lastSampleAt < 0.05) return;
+    if (!force && t - this.lastSampleAt < 0.05) return;
     this.lastSampleAt = t;
     this.samples.push({
       t: t.toFixed(3),
@@ -17355,7 +18378,8 @@ const Dashboard = {
     const dayCounts = [0, 0, 0, 0, 0, 0, 0];
     entries.forEach(e => { const d = new Date(e.at); dayCounts[d.getDay()]++; });
     const favDay = dayCounts.indexOf(Math.max(...dayCounts));
-    const dayNames = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+    // 2023-01-01 was a Sunday → localized short names, index 0 = Sunday
+    const dayNames = [0, 1, 2, 3, 4, 5, 6].map(i => new Date(2023, 0, 1 + i).toLocaleDateString(currentLang, { weekday: 'short' }));
     // Last 7 calendar days, count per day
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -17363,7 +18387,7 @@ const Dashboard = {
     entries.forEach(e => {
       const d = new Date(e.at);
       const diffMs = today - new Date(d.getFullYear(), d.getMonth(), d.getDate());
-      const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+      const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
       if (diffDays >= 0 && diffDays < 7) dayBuckets[6 - diffDays]++;
     });
     const maxBucket = Math.max(1, ...dayBuckets);
@@ -17374,7 +18398,7 @@ const Dashboard = {
     }));
     let streak = 0;
     for (let i = 0; i < 30; i++) {
-      const day = new Date(today.getTime() - i * 86400000);
+      const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);  // DST-safe
       const key = `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`;
       if (uniqueDays.has(key)) streak++;
       else break;
@@ -17489,6 +18513,7 @@ const SettingsIO = {
             });
           } catch {}
         }
+        Workspace._off = true;
         showToast(t('settingsImported') || '⚙️ Paramètres importés — rechargement…', 1800);
         setTimeout(() => location.reload(), 900);
       } catch (e) {
@@ -17570,6 +18595,7 @@ const SessionBundle = {
             });
           } catch {}
         }
+        Workspace._off = true;
         showToast(t('bundleImported') || '📦 Session importée — rechargement…', 1800);
         setTimeout(() => location.reload(), 900);
       } catch (e) {
@@ -17724,7 +18750,11 @@ const Sensors = {
       });
       this.server = await this.device.gatt.connect();
       this._reconnectAttempts = 0;
-      this.device.addEventListener('gattserverdisconnected', () => {
+      // v0.10.14: the browser returns the same device object on reconnect —
+      // drop the old handler or its toasts multiply
+      if (this._onGattLost) this._onGattLostDevice.removeEventListener('gattserverdisconnected', this._onGattLost);
+      this._onGattLostDevice = this.device;
+      this._onGattLost = () => {
         log('micro:bit disconnected', 'warn');
         showToast('⚠ micro:bit disconnected', 3000);
         this._setConnectionUI(false, '❌ Disconnected');
@@ -17732,7 +18762,8 @@ const Sensors = {
         this._uartTx = null;
         if (this.values) { this.values.x = 0; this.values.y = 0; this.values.z = 0; }
         this.updatePanel();
-      });
+      };
+      this.device.addEventListener('gattserverdisconnected', this._onGattLost);
       // Connect UART service (robust detection from bit-playground)
       const uartSvc = await this.server.getPrimaryService('6e400001-b5a3-f393-e0a9-e50e24dcca9e');
       const chars = await uartSvc.getCharacteristics();
@@ -17772,6 +18803,7 @@ const Sensors = {
       $('tcBtValues').style.display = 'block';
     } catch (e) {
       log(`${t('btError')}: ${e.message}`, 'error');
+      try { if (this.device?.gatt?.connected) this.device.gatt.disconnect(); } catch {}
       this._setConnectionUI(false, '❌ ' + e.message);
       showToast(t('btError'), 2500);
     }
@@ -17841,7 +18873,7 @@ const Sensors = {
   _loadOverlayPos() {
     try {
       const s = JSON.parse(silentGet('tc-sensor-overlay'));
-      if (s) { this._overlayX = s.x; this._overlayY = s.y; this._overlayOpacity = s.opacity ?? 0.85; this._overlayScale = s.scale ?? 1; if (typeof s.visible === 'boolean') this._overlayVisible = s.visible; }
+      if (s && typeof s === 'object') { this._overlayX = s.x ?? null; this._overlayY = s.y ?? null; this._overlayOpacity = s.opacity ?? 0.85; this._overlayScale = s.scale ?? 1; if (typeof s.visible === 'boolean') this._overlayVisible = s.visible; }
     } catch {}
   },
 
@@ -18105,6 +19137,22 @@ const Sensors = {
   _panAngle: 90,
   _tiltAngle: 90,
 
+  // v0.10.14: the NoorCast firmware only sends BA:1 / BB:1 on press, never a
+  // release. The value stayed at 1, so every press after the first was ignored.
+  // Release it ourselves, and log the press in the sensor timeline.
+  _pulseTimers: {},
+  _buttonPulse(btn) {
+    SensorTimeline.sample(this.values, true);
+    this.updatePanel();
+    clearTimeout(this._pulseTimers[btn]);
+    if (!this.values[btn]) return;
+    this._pulseTimers[btn] = setTimeout(() => {
+      this.values[btn] = 0;
+      SensorTimeline.sample(this.values, true);
+      this.updatePanel();
+    }, 150);
+  },
+
   // v0.7.171: parse all incoming UART lines (unified protocol)
   _handleUartLine(line) {
     if (!line || line.startsWith('ECHO:') || line.startsWith('LOG:')) return;
@@ -18129,8 +19177,8 @@ const Sensors = {
     // BA:1 / BTN:A:1 — button A
     if (line.startsWith('BA:') || line.startsWith('BTN:A:')) {
       const prev = this.values.a || 0;
-      this.values.a = parseInt(line.slice(line.lastIndexOf(':') + 1), 10);
-      this.updatePanel();
+      this.values.a = parseInt(line.slice(line.lastIndexOf(':') + 1), 10) || 0;
+      this._buttonPulse('a');
       if (prev === 0 && this.values.a !== 0) {
         if (this._btnAAction === 'sfx' && typeof SoundBoard !== 'undefined') SoundBoard.play('clap');
         else Zoom.toggle();
@@ -18140,8 +19188,8 @@ const Sensors = {
     // BB:1 / BTN:B:1 — button B
     if (line.startsWith('BB:') || line.startsWith('BTN:B:')) {
       const prev = this.values.b || 0;
-      this.values.b = parseInt(line.slice(line.lastIndexOf(':') + 1), 10);
-      this.updatePanel();
+      this.values.b = parseInt(line.slice(line.lastIndexOf(':') + 1), 10) || 0;
+      this._buttonPulse('b');
       if (prev === 0 && this.values.b !== 0) Chapters.addMarker();
       return;
     }
@@ -18606,6 +19654,7 @@ const SoundBoard = {
   },
   play(name) {
     if (!Sfx.enabled) return;
+    DailyChallenges._soundPlayed = true;
     try { this['_' + name](); } catch {}
   },
   /* Ding/bell — sine at 880 Hz with gentle decay */
@@ -18897,6 +19946,68 @@ const TipOfDay = {
    Next advances. Marked seen via tc-tour-seen so it never re-fires.
    Manually re-triggerable via Tour.start() (exposed for a Settings
    button if added later). */
+const TOUR_TR = {
+  "Capture a window or your whole desktop": { "fr": "Une fenêtre ou tout ton bureau", "ar": "نافذة أو سطح المكتب كاملاً" },
+  "Webcam, phone, or any USB cam": { "fr": "Webcam, téléphone ou caméra USB", "ar": "كاميرا ويب أو هاتف أو كاميرا USB" },
+  "Add your voice": { "fr": "Ajoute ta voix", "ar": "أضف صوتك" },
+  "Pick a camera in the list first": { "fr": "Choisis d’abord une caméra dans la liste", "ar": "اختر كاميرا من القائمة أولاً" },
+  "Pick a mic in the list — your voice is added automatically": { "fr": "Choisis un micro dans la liste — ta voix est ajoutée automatiquement", "ar": "اختر ميكروفوناً من القائمة — يُضاف صوتك تلقائياً" },
+  "Tour done — recording in 3 clicks!": { "fr": "Visite terminée — à toi de jouer !", "ar": "انتهت الجولة — حان دورك!" },
+  "Your 4 steps": {
+    "fr": "Tes 4 étapes",
+    "ar": "خطواتك الأربع"
+  },
+  "Setup → Tune → Record → Share. The active step glows; suggested next step pulses.": {
+    "fr": "Préparer → Régler → Enregistrer → Partager. L’étape active brille ; la suivante clignote.",
+    "ar": "تحضير ← ضبط ← تسجيل ← مشاركة. الخطوة الحالية مضيئة والتالية تومض."
+  },
+  "Add a source": {
+    "fr": "Ajoute une source",
+    "ar": "أضف مصدراً"
+  },
+  "Pick a screen, a camera, or a mic. Each source becomes a draggable layer on the canvas.": {
+    "fr": "Choisis un écran, une caméra ou un micro. Chaque source devient un calque que tu peux déplacer.",
+    "ar": "اختر شاشة أو كاميرا أو ميكروفوناً. كل مصدر يصبح طبقة يمكنك تحريكها."
+  },
+  "Hit RECORD": {
+    "fr": "Appuie sur ENREGISTRER",
+    "ar": "اضغط تسجيل"
+  },
+  "Big red button. 3-2-1 countdown, then you're live. Hit it again to stop.": {
+    "fr": "Le gros bouton rouge. Compte à rebours, puis c’est parti. Appuie encore pour arrêter.",
+    "ar": "الزر الأحمر الكبير. عدّ تنازلي ثم يبدأ التسجيل. اضغط مجدداً للإيقاف."
+  },
+  "Switch scenes": {
+    "fr": "Change de scène",
+    "ar": "بدّل المشاهد"
+  },
+  "Tap any scene tile to swap layouts mid-recording. Drag to reorder.": {
+    "fr": "Clique sur une scène pour changer la disposition, même en enregistrant. Glisse ⋮⋮ pour réordonner.",
+    "ar": "انقر على أي مشهد لتغيير التخطيط حتى أثناء التسجيل. اسحب ⋮⋮ لإعادة الترتيب."
+  },
+  "Always-on status": {
+    "fr": "Barre d’état",
+    "ar": "شريط الحالة"
+  },
+  "This bar tells you everything: state, sources, format, quality. Click any chunk to change it.": {
+    "fr": "Tout est là : état, sources, format, qualité. Clique sur un élément pour le changer.",
+    "ar": "كل شيء هنا: الحالة والمصادر والصيغة والجودة. انقر على أي عنصر لتغييره."
+  },
+  "Skip tour": {
+    "fr": "Passer",
+    "ar": "تخطٍّ"
+  },
+  "Next →": {
+    "fr": "Suivant →",
+    "ar": "التالي"
+  },
+  "Done ✓": {
+    "fr": "Terminé ✓",
+    "ar": "تم ✓"
+  }
+};
+const trTour = (s) => TOUR_TR[s]?.[currentLang] || s;
+
 const Tour = {
   STEPS: [
     { sel: '#tcStepTabs',        title: '1️⃣ Your 4 steps',      body: 'Setup → Tune → Record → Share. The active step glows; suggested next step pulses.' },
@@ -18963,14 +20074,18 @@ const Tour = {
     const bodyEl  = this._root.querySelector('#tcTourBody');
     const countEl = this._root.querySelector('#tcTourCount');
     const nextEl  = this._root.querySelector('#tcTourNext');
-    titleEl.textContent = step.title;
-    bodyEl.textContent  = step.body;
+    // titles start with a number emoji: translate what follows it
+    const [num, ...words] = step.title.split(' ');
+    titleEl.textContent = num + ' ' + trTour(words.join(' '));
+    bodyEl.textContent  = trTour(step.body);
+    this._root.querySelector('#tcTourSkip').textContent = trTour('Skip tour');
     countEl.textContent = `${this._idx + 1} / ${this.STEPS.length}`;
-    nextEl.textContent  = (this._idx === this.STEPS.length - 1) ? 'Done ✓' : 'Next →';
+    nextEl.textContent  = (this._idx === this.STEPS.length - 1) ? trTour('Done ✓') : trTour('Next →');
 
     const spot = this._root.querySelector('#tcTourSpotlight');
     const card = this._root.querySelector('#tcTourCard');
-    if (!target) {
+    if (!target || !target.getClientRects().length) {
+      this._root.querySelector('#tcTourOverlay').style.background = 'rgba(0,0,0,.55)';
       // Target missing — centre the card and skip the spotlight
       spot.style.display = 'none';
       card.style.left = '50%';
@@ -18979,6 +20094,10 @@ const Tour = {
       return;
     }
     spot.style.display = '';
+    // v0.10.14: the REC button step pointed off-screen, and the highlighted
+    // element was dimmed by the overlay
+    target.scrollIntoView({ block: 'center', behavior: 'instant' });
+    this._root.querySelector('#tcTourOverlay').style.background = 'transparent';
     const r = target.getBoundingClientRect();
     const pad = 8;
     spot.style.left   = (r.left - pad) + 'px';
@@ -19009,7 +20128,7 @@ const Tour = {
     if (this._keyHandler) document.removeEventListener('keydown', this._keyHandler, true);
     if (this._resizeHandler) window.removeEventListener('resize', this._resizeHandler);
     if (this._root) { this._root.remove(); this._root = null; }
-    showToast('🎬 Tour done — recording in 3 clicks!', 2200);
+    showToast('🎬 ' + trTour('Tour done — recording in 3 clicks!'), 2200);
   },
 };
 
@@ -19191,8 +20310,15 @@ const KidsMode = {
   maybePickHandle() {
     if (!this.isKids()) return;
     if (silentGet('tc-handle-picked') === '1') return;
-    // Wait for the boot sequence to clear.
-    setTimeout(() => this._showHandlePicker(), 4500);
+    // v0.10.14: one window at a time — wait for boot, mode, template and tour
+    const shown = (id) => { const e = $(id); return !!e && e.style.display !== 'none' && e.getClientRects().length > 0; };
+    const wait = () => setTimeout(() => {
+      if (!this.isKids()) return;
+      const busy = shown('tcModePicker') || shown('tcTemplates') || document.getElementById('tcKidsBoot')
+        || Tour._root || Recorder.state !== 'idle' || shown('tcTake');
+      if (busy) wait(); else this._showHandlePicker();
+    }, 2500);
+    wait();
   },
   _showHandlePicker() {
     if (document.getElementById('tcKidsHandle')) return;
@@ -19202,10 +20328,10 @@ const KidsMode = {
     m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99997;display:flex;align-items:center;justify-content:center';
     m.innerHTML = `
       <div style="background:#0a0a0a;border:2px solid #4ade80;border-radius:10px;padding:24px 28px;max-width:420px;color:#4ade80;font-family:ui-monospace,Menlo,Consolas,monospace;box-shadow:0 0 36px rgba(74,222,128,.4)">
-        <div style="font-size:18px;font-weight:700;margin-bottom:6px">🥷 Pick your hacker handle</div>
-        <div style="font-size:12px;opacity:.7;margin-bottom:14px">It'll show as your watermark on every recording.<br>You can change it later in Settings → Slogan.</div>
+        <div style="font-size:18px;font-weight:700;margin-bottom:6px">${t('handleTitle')}</div>
+        <div style="font-size:12px;opacity:.7;margin-bottom:14px">${t('handleSub')}</div>
         <div id="tcKidsHandleGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:6px"></div>
-        <button id="tcKidsHandleSkip" style="margin-top:14px;background:none;border:1px solid rgba(74,222,128,.3);color:#4ade80;padding:6px 12px;border-radius:6px;font-family:inherit;cursor:pointer;font-size:12px">Skip — pick my own later</button>
+        <button id="tcKidsHandleSkip" style="margin-top:14px;background:none;border:1px solid rgba(74,222,128,.3);color:#4ade80;padding:6px 12px;border-radius:6px;font-family:inherit;cursor:pointer;font-size:12px">${t('handleSkip')}</button>
       </div>
     `;
     document.body.appendChild(m);
@@ -19284,16 +20410,16 @@ const KidsMode = {
       b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
       return b;
     };
-    wrap.appendChild(make('📺', 'Screen', 'Capture a window or your whole desktop', () => $('srcScreenBtn')?.click()));
-    wrap.appendChild(make('🎥', 'Camera', 'Webcam, phone, or any USB cam', () => {
+    wrap.appendChild(make('📺', t('sourceScreen'), trTour('Capture a window or your whole desktop'), () => $('srcScreenBtn')?.click()));
+    wrap.appendChild(make('🎥', t('sourceCam'), trTour('Webcam, phone, or any USB cam'), () => {
       const sel = $('camSelect');
       if (sel && sel.value) $('srcCamBtn')?.click();
-      else { sel?.focus(); showToast('🎥 Pick a camera in the left sidebar first', 2400); }
+      else { sel?.focus(); showToast('🎥 ' + trTour('Pick a camera in the list first'), 2400); }
     }));
-    wrap.appendChild(make('🎤', 'Mic', 'Add your voice', () => {
+    wrap.appendChild(make('🎤', t('sourceMic'), trTour('Add your voice'), () => {
       const sel = $('micSelect');
       sel?.focus();
-      showToast('🎤 Pick a mic in the left sidebar — voice gets added automatically', 2800);
+      showToast('🎤 ' + trTour('Pick a mic in the list — your voice is added automatically'), 2800);
     }));
     hint.appendChild(wrap);
   },
@@ -19504,6 +20630,7 @@ const BadgeUnlockCard = {
   _hideTimer: null,
 
   show(badge) {
+    if (Recorder.state !== 'idle') return;   // never cover the screen mid-recording (a toast is shown anyway)
     if (!this.el) this._build();
     const icon = this.el.querySelector('.tc-buc-icon');
     const label = this.el.querySelector('.tc-buc-label');
@@ -19943,6 +21070,7 @@ const SoundPad = {
   },
 
   _playTone(s) {
+    DailyChallenges._soundPlayed = true;
     try {
       const ac = Engine.audioCtx;
       if (!ac) return;
@@ -20111,6 +21239,7 @@ const VoiceCommands = {
 
   start() {
     if (!this.supported() || this._recognition) return;
+    speechNote();
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const rec = new SR();
     rec.continuous = true;
@@ -20138,22 +21267,42 @@ const VoiceCommands = {
   },
 
   _exec(text) {
-    // Record / Stop
-    if (text.includes('record') || text.includes('enregistr') || text.includes('تسجيل')) {
-      if (Recorder.state === 'idle') Recorder.start(); else Recorder.stop();
-      showToast('🎙 ' + (Recorder.state === 'idle' ? 'Record!' : 'Stop!'), 1200);
+    const says = (...w) => w.some(x => text.includes(x));
+    const active = Recorder.state === 'recording' || Recorder.state === 'paused';
+    // v0.10.14: "stop", "resume", "next scene" and "snapshot" were documented but missing
+    if (active && says('stop', 'arrêt', 'termin', 'توقف', 'أوقف')) {
+      Recorder.stop();
+      showToast('🎙 Stop!', 1200);
+      return true;
+    }
+    if (says('resume', 'reprend', 'reprise', 'استئناف', 'استأنف')) {
+      if (Recorder.state !== 'paused') return false;
+      Recorder.togglePause();
+      showToast('🎙 ▶', 1200);
+      return true;
+    }
+    // Record (toggles)
+    if (says('record', 'enregistr', 'تسجيل')) {
+      if (active) { Recorder.stop(); showToast('🎙 Stop!', 1200); }
+      else { Recorder.start(); showToast('🎙 Record!', 1200); }
       return true;
     }
     // Pause
-    if (text.includes('pause') || text.includes('وقف')) {
+    if (says('pause', 'وقف')) {
       Recorder.togglePause();
       showToast('🎙 Pause', 1200);
       return true;
     }
     // Screenshot / Photo
-    if (text.includes('screenshot') || text.includes('photo') || text.includes('صورة')) {
+    if (says('screenshot', 'snapshot', 'photo', 'capture', 'صورة')) {
       snapshot();
       showToast('🎙 📸 Screenshot!', 1200);
+      return true;
+    }
+    // Next scene
+    if (/next scene|sc[eè]ne suivante|المشهد التالي/.test(text)) {
+      const i = Scenes.presets.findIndex(p => p.key === Scenes.active);
+      Scenes.switch(Scenes.presets[(i + 1) % Scenes.presets.length].key);
       return true;
     }
     // Zoom
@@ -20170,7 +21319,7 @@ const VoiceCommands = {
     }
     // Freeze
     if (text.includes('freeze') || text.includes('gel') || text.includes('تجميد')) {
-      Recorder.toggleFreeze();
+      Freeze.toggle();
       showToast('🎙 ❄️ Freeze!', 1200);
       return true;
     }
@@ -20182,7 +21331,7 @@ const VoiceCommands = {
       return true;
     }
     // Scene switching by number
-    const numMatch = text.match(/scene?\s*(\d)/i) || text.match(/(\d)/);
+    const numMatch = text.match(/(?:sc[eè]ne|مشهد)\s*(\d)/i);  // any digit used to match
     if (numMatch) {
       const idx = parseInt(numMatch[1]) - 1;
       if (idx >= 0 && idx < Scenes.presets.length) {
@@ -20301,6 +21450,11 @@ const AutoThumbnail = {
       srcVideo.playsInline = true;
       srcVideo.src = URL.createObjectURL(Recorder._lastBlob);
       await new Promise((resolve, reject) => { srcVideo.onloadedmetadata = resolve; srcVideo.onerror = reject; });
+      // v0.10.14: recorded WebM reports Infinity until a far seek
+      if (!isFinite(srcVideo.duration)) {
+        srcVideo.currentTime = 1e9;
+        await new Promise(r => srcVideo.addEventListener('timeupdate', r, { once: true }));
+      }
       const duration = srcVideo.duration;
 
       // Sample 10 frames evenly distributed across the video
@@ -20394,7 +21548,7 @@ const AutoThumbnail = {
         a.href = url;
         a.download = `noorcast-thumb-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.png`;
         a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        (Recorder._prevUrls = Recorder._prevUrls || []).push(url);  // link below keeps using it
         showToast('📸 Thumbnail ready!', 2500);
         // Also show as download link
         const dlThumb = $('tcDownloadThumb');
@@ -20427,57 +21581,54 @@ const PostTranscript = {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { showToast('❌ Speech recognition not supported', 2500); return; }
 
+    // v0.10.15: recognition listens to the microphone unless it is given an
+    // audio track. Older browsers ignore the track, so the result was noise.
+    // SR.available() shipped after track support, so it is a safe marker.
+    if (typeof SR.available !== 'function') { showToast(t('trNeedLive'), 5000); return; }
+
     this.generating = true;
-    showToast('📝 Generating transcript...', 3000);
-
+    speechNote();
+    showToast('📝 …', 3000);
+    const video = document.createElement('video');
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const parts = [];
     try {
-      // Play the recording through a hidden audio element and feed to SR
-      const audio = document.createElement('audio');
-      audio.src = URL.createObjectURL(Recorder._lastBlob);
-      audio.muted = false;
-      audio.volume = 0.01; // near silent to avoid echo
-
+      video.src = URL.createObjectURL(Recorder._lastBlob);
+      const dest = ac.createMediaStreamDestination();
+      ac.createMediaElementSource(video).connect(dest);   // not connected to the speakers
       const rec = new SR();
       rec.continuous = true;
       rec.interimResults = false;
-      const lang = (typeof currentLang === 'string' && currentLang) || 'en';
-      rec.lang = lang === 'fr' ? 'fr-FR' : lang === 'ar' ? 'ar-SA' : 'en-US';
-
-      const parts = [];
+      rec.lang = currentLang === 'fr' ? 'fr-FR' : currentLang === 'ar' ? 'ar-SA' : 'en-US';
+      const track = dest.stream.getAudioTracks()[0];
+      let error = null;
       rec.onresult = (ev) => {
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
           if (ev.results[i].isFinal) parts.push(ev.results[i][0].transcript.trim());
         }
       };
-
-      rec.onerror = () => {};
-      rec.onend = () => {
-        audio.pause();
-        URL.revokeObjectURL(audio.src);
-        this.generating = false;
-        if (parts.length > 0) {
-          this._download(parts.join(' '));
-        } else {
-          showToast('📝 No speech detected', 2500);
-        }
-      };
-
-      // Start recognition + play audio
-      rec.start();
-      audio.play();
-
-      // Stop after audio ends or 2 minutes max
-      const maxDur = Math.min((audio.duration || 120) * 1000, 120000);
-      audio.onended = () => { try { rec.stop(); } catch {} };
-      setTimeout(() => {
-        try { rec.stop(); } catch {}
-        try { audio.pause(); } catch {}
-      }, maxDur + 2000);
-
+      rec.onerror = (e) => { if (e.error !== 'no-speech') error = e.error; };
+      rec.start(track);
+      await video.play();
+      await new Promise((resolve) => {
+        let done = false;
+        video.onended = () => { done = true; setTimeout(() => { try { rec.stop(); } catch {} }, 1500); };
+        // the service stops by itself after a while: restart until the video ends
+        rec.onend = () => {
+          if (done || error) { resolve(); return; }
+          try { rec.start(track); } catch { resolve(); }
+        };
+      });
+      if (parts.length) this._download(parts.join(' '));
+      else showToast(error ? '❌ ' + error : '📝 ∅', 3000);
     } catch (e) {
       log('PostTranscript error: ' + e.message, 'error');
       showToast('❌ Transcript failed', 2000);
+    } finally {
       this.generating = false;
+      video.pause();
+      URL.revokeObjectURL(video.src);
+      ac.close().catch(() => {});
     }
   },
 
@@ -20632,6 +21783,7 @@ const MultiTakeDirector = {
     this._analyzeEnergy(this.takes[this.takes.length - 1]);
     showToast(`🎬 Take ${this.takes.length} saved! (${this.takes.length}/${this.MAX_TAKES})`, 2000);
     this._renderUI();
+    Workspace.put('takes', this.takes);
   },
 
   async _analyzeEnergy(take) {
@@ -20661,7 +21813,7 @@ const MultiTakeDirector = {
     const now = new Date();
     const pad = n => String(n).padStart(2, '0');
     a.href = url;
-    a.download = `noorcast-best-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.webm`;
+    a.download = `noorcast-best-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.${Recorder.extForMime(best.blob.type)}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
     showToast('🎬 Best take downloaded!', 2500);
@@ -20696,70 +21848,254 @@ const MultiTakeDirector = {
   },
 };
 
-/* v0.7.186: QRShare — generates a QR code data URL from the current canvas
-   snapshot. Kids can scan it to see the screenshot on their phone.
-   Uses a minimal QR encoder (no library) — encodes a data URL. */
-const QRShare = {
-  async generate() {
-    const canvas = Engine.canvas;
-    if (!canvas) { showToast('No canvas!', 1500); return; }
-    showToast('📱 Generating QR code...', 1500);
+/* v0.10.15: QR — real QR code encoder (ISO 18004, byte mode, error level M,
+   versions 1–15 = up to 412 bytes). No library, no network. */
+const QR = {
+  ECC:    [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24],
+  BLOCKS: [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10],
 
-    // Take a snapshot of the canvas
-    const snapCanvas = document.createElement('canvas');
-    snapCanvas.width = 640; snapCanvas.height = 360;
-    const sCtx = snapCanvas.getContext('2d');
-    sCtx.drawImage(canvas, 0, 0, 640, 360);
-    const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.6);
-
-    // Generate QR code as canvas (minimal implementation)
-    this._showModal(dataUrl);
+  _rawModules(v) {
+    let n = (16 * v + 128) * v + 64;
+    if (v >= 2) {
+      const a = Math.floor(v / 7) + 2;
+      n -= (25 * a - 10) * a - 55;
+      if (v >= 7) n -= 36;
+    }
+    return n;
+  },
+  _dataBytes(v) { return Math.floor(this._rawModules(v) / 8) - this.ECC[v] * this.BLOCKS[v]; },
+  _mul(x, y) {
+    let z = 0;
+    for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; }
+    return z;
+  },
+  _ecc(data, degree) {
+    const gen = new Array(degree).fill(0);
+    gen[degree - 1] = 1;
+    let root = 1;
+    for (let i = 0; i < degree; i++) {
+      for (let j = 0; j < degree; j++) {
+        gen[j] = this._mul(gen[j], root);
+        if (j + 1 < degree) gen[j] ^= gen[j + 1];
+      }
+      root = this._mul(root, 2);
+    }
+    const res = new Array(degree).fill(0);
+    for (const b of data) {
+      const f = b ^ res.shift();
+      res.push(0);
+      gen.forEach((c, i) => { res[i] ^= this._mul(c, f); });
+    }
+    return res;
   },
 
-  _showModal(dataUrl) {
-    // Remove existing modal
-    const old = document.querySelector('.tc-qr-modal');
-    if (old) old.remove();
+  /* text → square array of booleans (true = dark), or null if too long */
+  encode(text) {
+    const bytes = [...new TextEncoder().encode(text)];
+    let v = 1;
+    while (v <= 15 && bytes.length * 8 + 4 + (v < 10 ? 8 : 16) > this._dataBytes(v) * 8) v++;
+    if (v > 15) return null;
+
+    // 1. Data bits
+    const bits = [];
+    const put = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    put(4, 4);
+    put(bytes.length, v < 10 ? 8 : 16);
+    bytes.forEach(b => put(b, 8));
+    const cap = this._dataBytes(v) * 8;
+    put(0, Math.min(4, cap - bits.length));
+    put(0, (8 - bits.length % 8) % 8);
+    for (let p = 0xEC; bits.length < cap; p ^= 0xEC ^ 0x11) put(p, 8);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+
+    // 2. Error correction blocks, interleaved
+    const nb = this.BLOCKS[v], el = this.ECC[v];
+    const raw = Math.floor(this._rawModules(v) / 8);
+    const nShort = nb - raw % nb, shortLen = Math.floor(raw / nb) - el;
+    const blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) {
+      const d = data.slice(k, k += shortLen + (i < nShort ? 0 : 1));
+      blocks.push({ d, e: this._ecc(d, el) });
+    }
+    const out = [];
+    for (let i = 0; i <= shortLen; i++) blocks.forEach(b => { if (i < b.d.length) out.push(b.d[i]); });
+    for (let i = 0; i < el; i++) blocks.forEach(b => out.push(b.e[i]));
+
+    // 3. Fixed patterns
+    const size = v * 4 + 17;
+    const m = Array.from({ length: size }, () => new Array(size).fill(false));
+    const fixed = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (x, y, dark) => { m[y][x] = !!dark; fixed[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]]) {
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+      }
+    }
+    if (v >= 2) {
+      const n = Math.floor(v / 7) + 2;
+      const step = Math.ceil((v * 4 + 4) / (n * 2 - 2)) * 2;
+      const at = [6];
+      for (let p = size - 7; at.length < n; p -= step) at.splice(1, 0, p);
+      at.forEach((cx, i) => at.forEach((cy, j) => {
+        if ((i === 0 && j === 0) || (i === 0 && j === n - 1) || (i === n - 1 && j === 0)) return;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }));
+    }
+    const format = (mask) => {
+      const d = mask;                       // level M = 00
+      let r = d;
+      for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+      const f = ((d << 10) | r) ^ 0x5412, bit = (i) => (f >>> i) & 1;
+      for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+      set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
+      set(8, size - 8, true);
+    };
+    format(0);
+    if (v >= 7) {
+      let r = v;
+      for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+      const w = (v << 12) | r;
+      for (let i = 0; i < 18; i++) {
+        const a = size - 11 + i % 3, b = Math.floor(i / 3);
+        set(a, b, (w >>> i) & 1); set(b, a, (w >>> i) & 1);
+      }
+    }
+
+    // 4. Zig-zag data placement
+    let i = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - vert : vert;
+        if (!fixed[y][x] && i < out.length * 8) { m[y][x] = !!((out[i >>> 3] >>> (7 - (i & 7))) & 1); i++; }
+      }
+    }
+
+    // 5. Best of the 8 masks
+    const MASK = [(x, y) => (x + y) % 2, (x, y) => y % 2, (x) => x % 3, (x, y) => (x + y) % 3,
+      (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2, (x, y) => (x * y) % 2 + (x * y) % 3,
+      (x, y) => ((x * y) % 2 + (x * y) % 3) % 2, (x, y) => ((x + y) % 2 + (x * y) % 3) % 2];
+    const flip = (k) => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fixed[y][x] && MASK[k](x, y) === 0) m[y][x] = !m[y][x]; };
+    let best = 0, low = Infinity;
+    for (let k = 0; k < 8; k++) {
+      flip(k); format(k);
+      const p = this._penalty(m, size);
+      if (p < low) { low = p; best = k; }
+      flip(k);
+    }
+    flip(best); format(best);
+    return m;
+  },
+
+  _penalty(m, size) {
+    let p = 0, dark = 0;
+    const line = (get) => {
+      let run = 0, last = null, s = '';
+      for (let i = 0; i < size; i++) {
+        const c = get(i);
+        s += c ? '1' : '0';
+        run = c === last ? run + 1 : 1;
+        last = c;
+        if (run === 5) p += 3; else if (run > 5) p++;
+      }
+      s = '0000' + s + '0000';
+      for (let i = 0; i + 11 <= s.length; i++) {
+        const q = s.substr(i, 11);
+        if (q === '10111010000' || q === '00001011101') p += 40;
+      }
+    };
+    for (let a = 0; a < size; a++) { line(i => m[a][i]); line(i => m[i][a]); }
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      if (m[y][x]) dark++;
+      if (x && y && m[y][x] === m[y][x - 1] && m[y][x] === m[y - 1][x] && m[y][x] === m[y - 1][x - 1]) p += 3;
+    }
+    return p + Math.floor(Math.abs(dark / (size * size) - 0.5) * 20) * 10;
+  },
+
+  /* Draws the code, with its mandatory white margin, on a new canvas */
+  canvas(text, px = 600) {
+    const m = this.encode(text);
+    if (!m) return null;
+    const cell = Math.max(2, Math.floor(px / (m.length + 8)));
+    const c = document.createElement('canvas');
+    c.width = c.height = cell * (m.length + 8);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#000';
+    m.forEach((row, y) => row.forEach((d, x) => { if (d) g.fillRect((x + 4) * cell, (y + 4) * cell, cell, cell); }));
+    return c;
+  },
+};
+
+/* v0.10.15: share window — a real QR code for any link, plus a screenshot.
+   (Until now "QR sharing" only showed the screenshot, without any code.) */
+const QRShare = {
+  generate() {
+    document.querySelector('.tc-qr-modal')?.remove();
+    const shot = document.createElement('canvas');
+    shot.width = Math.round(Engine.width / 2); shot.height = Math.round(Engine.height / 2);
+    shot.getContext('2d').drawImage(Engine.canvas, 0, 0, shot.width, shot.height);
 
     const modal = document.createElement('div');
     modal.className = 'tc-qr-modal';
-    modal.style.cssText = `
-      position:fixed; inset:0; z-index:99999; display:flex; align-items:center;
-      justify-content:center; background:rgba(0,0,0,.7); backdrop-filter:blur(4px);
-    `;
+    modal.setAttribute('role', 'dialog');
     modal.innerHTML = `
-      <div style="background:#1a1a1a;border-radius:16px;padding:20px;max-width:400px;text-align:center;border:1px solid rgba(163,230,53,.3)">
-        <div style="font-size:1.2rem;font-weight:bold;color:#a3e635;margin-bottom:12px">📱 Share Screenshot</div>
-        <img src="${dataUrl}" style="width:100%;border-radius:8px;margin-bottom:12px" />
-        <div style="display:flex;gap:8px;justify-content:center">
-          <button id="tcQrDownload" style="padding:8px 16px;border-radius:8px;background:#a3e635;color:#000;border:none;font-weight:bold;cursor:pointer">⬇️ Download</button>
-          <button id="tcQrCopy" style="padding:8px 16px;border-radius:8px;background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.2);cursor:pointer">📋 Copy</button>
-          <button id="tcQrClose" style="padding:8px 16px;border-radius:8px;background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.2);cursor:pointer">✕ Close</button>
+      <div class="tc-qr-card">
+        <button class="tc-snap-annot-close tc-qr-close" aria-label="Close">✕</button>
+        <div class="tc-buc-title">${t('qrTitle')}</div>
+        <label class="tc-qr-label" for="tcQrLink">${t('qrLink')}</label>
+        <input type="url" id="tcQrLink" class="sidebar-select" dir="ltr" placeholder="https://…" />
+        <div class="tc-qr-view"></div>
+        <div class="tc-qr-hint"></div>
+        <div class="tc-qr-actions">
+          <button class="tc-snap-annot-btn tc-snap-annot-save" data-a="save">${t('qrSave')}</button>
+          <button class="tc-snap-annot-btn" data-a="stage">${t('qrStage')}</button>
+          <button class="tc-snap-annot-btn" data-a="shot">${t('qrShot')}</button>
         </div>
-        <div style="margin-top:10px;font-size:.7rem;color:rgba(255,255,255,.4)">Students can scan this or you can share the image directly</div>
-      </div>
-    `;
+      </div>`;
     document.body.appendChild(modal);
-
-    modal.querySelector('#tcQrClose').addEventListener('click', () => modal.remove());
-    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
-    modal.querySelector('#tcQrDownload').addEventListener('click', () => {
+    const input = modal.querySelector('#tcQrLink'), view = modal.querySelector('.tc-qr-view'), hint = modal.querySelector('.tc-qr-hint');
+    let code = null;
+    const refresh = () => {
+      const text = this.normalize(input.value);
+      code = text ? QR.canvas(text) : null;
+      view.replaceChildren(...(code ? [code] : []));
+      hint.textContent = !text ? t('qrEmpty') : code ? t('qrHint') : t('qrLong');
+      modal.querySelectorAll('[data-a="save"],[data-a="stage"]').forEach(b => { b.disabled = !code; });
+    };
+    input.value = silentGet('tc-qr-link') || silentGet('tc-brand-url') || '';
+    input.addEventListener('input', () => { silentSet('tc-qr-link', input.value); refresh(); });
+    refresh();
+    const save = (canvas, name) => canvas.toBlob((blob) => {
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = 'noorcast-share.jpg';
-      a.click();
-      showToast('⬇️ Screenshot downloaded!', 1500);
-    });
-    modal.querySelector('#tcQrCopy').addEventListener('click', async () => {
-      try {
-        const resp = await fetch(dataUrl);
-        const blob = await resp.blob();
-        await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
-        showToast('📋 Copied to clipboard!', 1500);
-      } catch {
-        showToast('❌ Copy failed', 1500);
+      a.href = url; a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }, 'image/png');
+    const close = () => { modal.remove(); document.removeEventListener('keydown', onKey, true); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('keydown', onKey, true);
+    modal.addEventListener('click', (e) => {
+      const a = e.target.dataset?.a;
+      if (e.target === modal || e.target.closest('.tc-qr-close')) close();
+      else if (a === 'save' && code) save(code, 'noorcast-qr.png');
+      else if (a === 'shot') save(shot, 'noorcast-share.png');
+      else if (a === 'stage' && code) {
+        code.toBlob(async (blob) => { await Engine.addImage(blob, 'QR'); close(); });
       }
     });
+    input.focus();
+  },
+  // "workshop-diy.org/x" → a link phones recognise
+  normalize(s) {
+    s = (s || '').trim();
+    return s && !/^[a-z][a-z0-9+.-]*:/i.test(s) && /^[^\s/]+\.[^\s]{2,}$/.test(s) ? 'https://' + s : s;
   },
 };
 
@@ -20789,6 +22125,7 @@ const SmartSceneSwitcher = {
 
   start() {
     if (this._recognition) return;
+    speechNote();
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return;
     const rec = new SR();
@@ -20803,7 +22140,9 @@ const SmartSceneSwitcher = {
         if (!ev.results[i].isFinal) continue;
         const text = ev.results[i][0].transcript.toLowerCase();
         for (const rule of this._rules) {
-          if (rule.words.some(w => text.includes(w))) {
+          // v0.10.14: whole words only ("me" matched "some", "all" matched "call")
+          const words = text.split(/[^\p{L}\p{M}\p{N}]+/u);
+          if (rule.words.some(w => words.includes(w) || words.includes(w + 's'))) {
             if (Scenes.active !== rule.scene) {
               Scenes.switch(rule.scene);
               this._cooldown = now;
@@ -20841,7 +22180,7 @@ const TutorialScore = {
       const ab = await Recorder._lastBlob.arrayBuffer();
       const ac = new (window.AudioContext || window.webkitAudioContext)();
       let audioBuf;
-      try { audioBuf = await ac.decodeAudioData(ab.slice(0)); } catch { showToast('❌ Decode failed', 2000); return; }
+      try { audioBuf = await ac.decodeAudioData(ab.slice(0)); } catch { ac.close(); showToast('❌ Decode failed', 2000); return; }
 
       const samples = audioBuf.getChannelData(0);
       const sr = audioBuf.sampleRate;
@@ -22191,7 +23530,7 @@ function applyMode(mode) {
   document.documentElement.classList.toggle('tc-kids', mode === 'simple');
   silentSet('tc-mode', mode);
   const btn = $('tcModeSwitchBtn');
-  if (btn) btn.textContent = mode === 'simple' ? '🧑\u200d🏫 Switch to Teacher mode' : '🧒 Switch to Kids mode';
+  if (btn) btn.textContent = mode === 'simple' ? '🧑\u200d🏫 ' + t('modeToTeacher') : '🧒 ' + t('modeToKids');
   const badge = $('tcModeBadge');
   if (badge) badge.textContent = mode === 'simple' ? '🧒 Kids' : '🧑\u200d🏫 Teacher';
   // v0.7.179: collapse right sidebar in kids mode for a cleaner canvas
@@ -22789,8 +24128,11 @@ function setupHotkeys() {
       e.preventDefault();
       return;
     }
-    if (k >= '1' && k <= '9') {
-      const idx = parseInt(k) - 1;
+    // v0.10.14: on AZERTY the unshifted number row types & é " … — use the key position
+    const digit = (k >= '1' && k <= '9') ? k : (!e.shiftKey && /^Digit([1-9])$/.exec(e.code || '')?.[1]);
+    if (k === '0' || (!e.shiftKey && e.code === 'Digit0')) { Scenes.back(); e.preventDefault(); return; }
+    if (digit) {
+      const idx = parseInt(digit, 10) - 1;
       if (Scenes.presets[idx]) { Scenes.switch(Scenes.presets[idx].key); e.preventDefault(); }
       return;
     }
@@ -22809,10 +24151,10 @@ function setupHotkeys() {
       e.preventDefault();
       return;
     }
-    // v0.7.110: ? (Shift+/) triggers random scene shuffle.
-    // (Previously toggled the cheat sheet, now accessible via its button.)
+    // v0.10.14: ? opens the cheat sheet again, as every guide says — it had
+    // no button, so it was unreachable. Random scene keeps its 🎲 button.
     if (e.key === '?' || (k === '/' && e.shiftKey)) {
-      Scenes.random();
+      Cheatsheet.toggle();
       e.preventDefault();
       return;
     }
@@ -22959,14 +24301,14 @@ function wireEvents() {
   SidebarResize.setup();
   // v0.7.216: ESC also closes any open panel (keyboard shortcut)
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !e.target.matches('input,textarea,select,[contenteditable]')) {
+    if (e.key === 'Escape' && !e.target.matches?.('input,textarea,select,[contenteditable]')) {
       const anyOpen = ['helpPanel', 'settingsPanel', 'logPanel'].some(id => $(id)?.classList.contains('open'));
       if (anyOpen) { closeAllPanels(); e.preventDefault(); }
     }
   });
 
   // Log controls
-  $('clearLogBtn').addEventListener('click', () => { $('logContainer').innerHTML = ''; log(t('logCleared'), 'info'); });
+  $('clearLogBtn').addEventListener('click', () => { $('logContainer').innerHTML = ''; _logLastMsg = null; _logLastEl = null; log(t('logCleared'), 'info'); });
   $('copyLogBtn').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(logHistory.map(l => `[${new Date(l.time).toLocaleTimeString()}] ${l.msg}`).join('\n')); showToast(t('copied'), 1500); }
     catch { showToast(t('copyFail'), 1500); }
@@ -23088,6 +24430,7 @@ function wireEvents() {
   });
   $('tcClearCacheBtn')?.addEventListener('click', () => {
     if (!confirm(t('confirmClearCache'))) return;
+    Workspace.wipe();
     // Wipe every tc-* key in localStorage so the app restarts fresh.
     try {
       const victims = [];
@@ -23099,6 +24442,11 @@ function wireEvents() {
     } catch {}
     showToast(t('cacheCleared'), 1400);
     setTimeout(() => location.reload(), 900);
+  });
+  $('tcNewSessionBtn')?.addEventListener('click', async () => {
+    if (!confirm(t('wsConfirm'))) return;
+    await Workspace.wipe();
+    location.reload();
   });
   // v0.7.66: rebindable keyboard shortcuts modal
   $('tcRebindBtn')?.addEventListener('click', () => RebindModal.show());
@@ -23360,7 +24708,8 @@ function wireEvents() {
         }
         Sensors.setLeds(bytes);
         // Also send CMD for bit-playground firmware
-        const cmdMap = { heart: 'HEART', smile: 'SMILE', check: 'CLEAR', cross: 'SAD', arrow: 'UP' };
+        // (check / cross have no matching icon: CLEAR and SAD replaced the drawing)
+        const cmdMap = { heart: 'HEART', smile: 'SMILE', arrow: 'UP' };
         if (cmdMap[name]) Sensors.sendUart('CMD:' + cmdMap[name]);
       });
       presetRow.appendChild(btn);
@@ -23393,9 +24742,10 @@ function wireEvents() {
   $('tcEmojiPalette')?.querySelectorAll('button').forEach(btn => {
     btn.addEventListener('click', () => {
       const emoji = btn.textContent.trim();
-      // Drop an emoji overlay at center-stage. TTL so it fades after 4s.
+      // Drop an emoji overlay at center-stage. v0.10.15: it stays (and survives a
+      // reload) until deleted — it used to vanish after 4 s.
       TextOverlays.add(emoji, {
-        ttl: 4000,
+        ttl: 0,
         size: 220,
         color: '#ffffff',
         bg: '#000000',
@@ -23821,6 +25171,11 @@ function wireEvents() {
       if (Recorder.state === 'idle') Recorder.start();
       else Recorder.stop();
     });
+    // v0.10.14: keyboard / screen-reader activation (no pointer events)
+    btn.addEventListener('click', (e) => {
+      if (e.detail !== 0) return;
+      if (Recorder.state === 'idle') Recorder.start(); else Recorder.stop();
+    });
     btn.addEventListener('pointercancel', cancel);
     btn.addEventListener('pointerleave', cancel);
   })();
@@ -23852,6 +25207,8 @@ function wireEvents() {
     }
     // v0.9.27: hide re-open button too — there's nothing to re-open after a fresh take
     $('tcReopenTakeBtn')?.classList.remove('tc-visible');
+    Recorder._lastBlob = null;
+    Workspace.dropTake();
   });
 
   // v0.9.27: take-as-modal close + re-open + ESC. Closing only HIDES the
@@ -23949,7 +25306,7 @@ function wireEvents() {
   // Background removal toggle (v0.7.4)
   const bgRemove = $('tcBrandBgRemoveToggle');
   if (bgRemove) {
-    bgRemove.checked = Brand.bgRemoved;
+    bgRemove.checked = Brand.logo.bgRemoved;
     bgRemove.addEventListener('change', (e) => {
       Brand.setBgRemoved(e.target.checked);
       showToast(e.target.checked ? t('brandBgRemoved') : t('brandBgRestored'), 1800);
@@ -24198,7 +25555,7 @@ function wireEvents() {
       document.querySelectorAll('#tcBrandColorRow .tc-brand-swatch').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
     });
-    if (btn.dataset.bc === Brand.sloganColor) btn.classList.add('active');
+    if (btn.dataset.bc === Brand.slogan.color) btn.classList.add('active');
   });
 
   // Maximize mode (v0.7.0): press the ⛶ button or the F hotkey
@@ -24476,11 +25833,13 @@ function wireEvents() {
   // Sensor-triggered overlay toggle (v0.5.0) — opt-in in Settings
   const sensorOverlayEl = $('tcSensorOverlayToggle');
   if (sensorOverlayEl) {
-    sensorOverlayEl.checked = silentGet('tc-sensor-overlay') === '1';
+    // v0.10.14: own key — this toggle and the overlay position overwrote each other
+    if (silentGet('tc-sensor-overlay') === '1') silentSet('tc-sensor-auto-overlay', '1');
+    sensorOverlayEl.checked = silentGet('tc-sensor-auto-overlay') === '1';
     Sensors.autoOverlayEnabled = sensorOverlayEl.checked;
     sensorOverlayEl.addEventListener('change', (e) => {
       Sensors.autoOverlayEnabled = e.target.checked;
-      silentSet('tc-sensor-overlay', e.target.checked ? '1' : '0');
+      silentSet('tc-sensor-auto-overlay', e.target.checked ? '1' : '0');
     });
   }
   // v0.7.163: micro:bit feature toggles
@@ -24604,6 +25963,15 @@ function wireEvents() {
     $('tcTickerPause').textContent = ticker.classList.contains('paused') ? '▶' : '⏸';
   });
 
+  // v0.10.14: these three were forgotten on reload
+  [['tcCountdownEnabled', 'tc-countdown-on'], ['tcSkipIntro', 'tc-skip-intro'], ['tcMirrorCam', 'tc-mirror-cam']].forEach(([id, key]) => {
+    const el = $(id);
+    if (!el) return;
+    const saved = silentGet(key);
+    if (saved !== null) el.checked = saved === '1';
+    el.addEventListener('change', () => silentSet(key, el.checked ? '1' : '0'));
+  });
+
   // Mirror toggle re-applies to cams
   $('tcMirrorCam').addEventListener('change', (e) => {
     Engine.sources.filter(s => s.type === 'cam').forEach(s => s.mirrored = e.target.checked);
@@ -24629,6 +25997,7 @@ async function init() {
     const theme = silentGet('tc-theme'); if (theme) setTheme(theme);
   } catch {}
   $('langSelect').value = currentLang;
+  $('themeSelect').value = document.documentElement.dataset.theme;
   // v0.7.216: set the initial flag icon to match the restored language
   const initFlag = $('tcLangFlag');
   if (initFlag) initFlag.src = './flags/' + currentLang + '.svg';
@@ -24701,6 +26070,8 @@ async function init() {
   // Engine.init() starts the render loop which immediately calls
   // ctx.drawImage(Ripples.canvas, 0, 0) — if canvas is null it throws.
   Ripples.setup();
+  FrameClock.setup();
+  SafetyNet.setup();
   Engine.init();
   StageAspect.load();  // v0.7.58: restore stage aspect ratio preset
   Laser.setup();
@@ -24824,7 +26195,8 @@ async function init() {
     if (!btn || btn.disabled) return;
     try { Sfx.play('click'); } catch {}
   }, true);
-  GuidedTour.maybeAutoStart();
+  // v0.10.14: the older GuidedTour no longer auto-starts — it opened on top of
+  // the mode picker and the newer Tour (which runs once onboarding is done)
   setupHelpTabs();
   // v0.7.172: sidebar icon tabs
   document.querySelectorAll('.tc-side-tab').forEach(btn => {
@@ -24843,6 +26215,8 @@ async function init() {
   HelpSearch.setup();
   KeyBindings.load();
   HotkeyRef.setup();  // v0.7.134
+  CountdownTimer.setup();   // v0.10.14: neither was ever called, so the timer
+  StickyNotes.setup();      // length and the sticky notes were lost on reload
   setupHotkeys();
   wireEvents();
 
@@ -24853,6 +26227,9 @@ async function init() {
   // First-pass device list — labels are blank until the user grants permission,
   // then refreshDeviceList() is called automatically after addCamera/setMic.
   await Engine.refreshDeviceList();
+
+  // v0.10.15: bring back the stage exactly as it was before the reload
+  await Workspace.setup();
 
   // v0.7.185: start daily challenge + voice commands if enabled
   DailyChallenges.startChecking();
@@ -24869,7 +26246,8 @@ async function init() {
 
 /* Stop all active streams / recording when the tab is closed so the camera
    and mic lights turn off promptly instead of at GC time. */
-window.addEventListener('beforeunload', () => {
+// (pagehide, not beforeunload: the user may still choose to stay)
+window.addEventListener('pagehide', () => {
   try {
     if (Recorder && Recorder.recorder && Recorder.state !== 'idle') {
       try { Recorder.recorder.stop(); } catch {}
@@ -24888,14 +26266,14 @@ window.addEventListener('beforeunload', () => {
 // v0.7.158: global error handlers — prevent silent recording death
 window.onerror = (msg, src, line, col, err) => {
   const detail = `${msg} at ${src}:${line}:${col}`;
-  try { log('error', `Uncaught error: ${detail}`); } catch {}
+  try { log(`Uncaught error: ${detail}`, 'error'); } catch {}
   try { showToast(`⚠ Error: ${msg}`, 5000); } catch {}
   console.error('[NoorCast] Uncaught:', err || detail);
   return false; // let default handler also fire
 };
 window.addEventListener('unhandledrejection', (e) => {
   const reason = e.reason?.message || e.reason || 'unknown';
-  try { log('error', `Unhandled promise rejection: ${reason}`); } catch {}
+  try { log(`Unhandled promise rejection: ${reason}`, 'error'); } catch {}
   try { showToast(`⚠ Async error: ${reason}`, 5000); } catch {}
   console.error('[NoorCast] Unhandled rejection:', e.reason);
 });
@@ -24959,7 +26337,7 @@ const GlobalSearch = {
     // Tools & Features
     const tools = [
       ['Laser pointer', () => Laser.toggle()],
-      ['Freeze screen', () => Recorder.toggleFreeze?.()],
+      ['Freeze screen', () => Freeze.toggle()],
       ['Whiteboard draw', () => Whiteboard.toggle?.()],
       ['Zoom', () => Zoom.toggle()],
       ['Teleprompter', () => Teleprompter.toggle()],

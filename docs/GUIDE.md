@@ -448,7 +448,7 @@ For teachers who film themselves **building and assembling robots** on a desk:
 
 ## Scenes
 
-NoorCast has **6 built-in scene presets** that arrange your sources in different layouts:
+NoorCast has **7 built-in scene presets** that arrange your sources in different layouts:
 
 | Scene | Layout |
 |-------|--------|
@@ -513,7 +513,8 @@ NoorCast has **6 built-in scene presets** that arrange your sources in different
 | **Q** | Quiz card |
 | **G** | Rule-of-thirds grid |
 | **1-6** | Switch to scene 1-6 |
-| **?** | Random scene |
+| **?** | Keyboard cheat sheet |
+| **0** | Back to the previous scene |
 | **Ctrl+Z** | Undo layout change |
 | **Ctrl+Y** | Redo layout change |
 | **Ctrl+S** | Download all files |
@@ -614,7 +615,7 @@ Settings are in the **⚙** panel (top-right gear icon), organized into sections
 
 ## Privacy
 
-- **Zero network calls** — no data ever leaves your computer
+- **Your videos never leave your computer.** Exception, off by default: captions and voice features use the browser's speech service (Chrome sends the mic audio to Google)
 - **No accounts** — no login, no signup, no cloud
 - **No analytics** — no tracking, no cookies (except localStorage for settings)
 - **Fonts are self-hosted** — even the fonts load from local files
@@ -749,4 +750,4 @@ design. Full chapter in **guide.html → Chapter 31**.
 
 ---
 
-*NoorCast v0.9.31 — A professional tool for teachers who code with robots*
+*NoorCast v0.10.15 — A professional tool for teachers who code with robots*

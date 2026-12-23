@@ -9,12 +9,35 @@ Usage: double-click, or `python start.py` (or `python3 start.py`).
 import http.server
 import os
 import socket
-import socketserver
 import sys
 import threading
+import urllib.request
 import webbrowser
 
 PREFERRED_PORT = 8765
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    # Some Windows registries map .js to text/plain, which browsers refuse for
+    # the service worker (offline mode). Pin the types the app needs.
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".js": "text/javascript",
+        ".css": "text/css",
+        ".html": "text/html",
+        ".json": "application/json",
+        ".svg": "image/svg+xml",
+        ".woff2": "font/woff2",
+    }
+
+
+def already_running(port: int) -> bool:
+    """True if NoorCast is already served on this port."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/manifest.json", timeout=1) as r:
+            return b"NoorCast" in r.read(2000)
+    except (OSError, ValueError):
+        return False
 
 
 def pick_port(start: int) -> int:
@@ -30,11 +53,19 @@ def pick_port(start: int) -> int:
 
 def main() -> None:
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    # Same address every time: the browser stores the session per address, so a
+    # second server on another port would look like an empty NoorCast.
+    if already_running(PREFERRED_PORT):
+        url = f"http://localhost:{PREFERRED_PORT}/index.html"
+        print(f"NoorCast is already running at {url}")
+        webbrowser.open(url)
+        return
     port = pick_port(PREFERRED_PORT)
     url = f"http://localhost:{port}/index.html"
 
-    handler = http.server.SimpleHTTPRequestHandler
-    with socketserver.TCPServer(("127.0.0.1", port), handler) as httpd:
+    # Threading: Chrome keeps spare connections open, which can block a
+    # single-threaded server. 127.0.0.1: not reachable from the network.
+    with http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler) as httpd:
         print(f"NoorCast serving at {url}")
         print("Press Ctrl+C to stop.")
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

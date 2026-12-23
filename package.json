@@ -1,7 +1,8 @@
 {
   "name": "noor-cast",
-  "version": "0.9.31",
+  "version": "0.10.15",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "description": "Kids-friendly multi-cam screen recorder",
   "scripts": {

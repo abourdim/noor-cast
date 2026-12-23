@@ -84,11 +84,12 @@ Switch between them in real time during the recording using number keys **1-7**.
 
 ### 📹 Capture & composition
 - Screen / window / tab capture via `getDisplayMedia`
-- Up to **3 simultaneous cameras** (USB webcams + internal + Continuity Camera)
+- **Several simultaneous cameras** (2-3 for a smooth 30 fps) (USB webcams + internal + Continuity Camera)
 - Mic input with live VU-meter
 - 1920×1080 canvas composition @ 30 fps
 - Mirror webcam toggle, per-source shape (rectangle or circle)
-- 6 ready-made scenes, instantly switchable
+- 7 ready-made scenes, instantly switchable (`0` = back to the previous one)
+- **Each scene remembers its own layout**: moving a source in one scene never affects the others. Use 📌 to keep a source fixed everywhere
 
 ### 🎬 Live recording tools
 - **🔴 Laser pointer** (`L`) — your cursor becomes a glowing red dot, recorded in the video
@@ -117,7 +118,7 @@ Switch between them in real time during the recording using number keys **1-7**.
 
 ### 🖐 Drag & drop layout (v0.4.0 → v0.7.17)
 - **Click-drag any source** on the stage to reposition it
-- **Auto-pins** the source so scene switches won't move it back
+- The move is remembered **for that scene only** (📌 pins a source in every scene)
 - **Snaps to 7 anchors** (corners + edge centers + center) within 60 px
 - **📌 / 🔓 toggle** per source to pin / unpin manually
 - **Reset layout** button to release every source back to scene control
@@ -353,6 +354,10 @@ One-click canvas presets: Cinema, Retro Gaming, Sci-fi Lab, Islamic, News Studio
 ### 🎥 Recording
 - **WebM** (VP9 + Opus) via `MediaRecorder`
 - **3-2-1 countdown** before recording (toggleable)
+- **Nothing is lost on F5**: cameras, mic, layout, scenes, texts, emojis, drawing, tools and the last video come back after a reload or restart (a screen share needs one click)
+- **Real QR codes** for any link: share window, badge card, or placed in the video
+- **Crash recovery**: if the browser or computer crashes mid-recording, the next launch offers the video back
+- Keeps recording while another tab or window is in front, keeps the screen awake, and warns before you close the tab
 - Pause / Resume / Stop controls + live timer
 - **Automatic chapters** — every scene switch creates a chapter, exported as `.vtt`
 - Auto-download the `.webm` (and `.vtt`) at the end of each take
@@ -368,7 +373,8 @@ One-click canvas presets: Cinema, Retro Gaming, Sci-fi Lab, Islamic, News Studio
 - **Onboarding card** on first launch with 4 friendly steps
 
 ### 🔒 Privacy
-- **100% local**. Nothing leaves your computer.
+- **Your videos stay on your computer.** Nothing is uploaded.
+- **One exception, off by default:** Live Captions, Voice Commands, Smart Scene Switcher and Transcript use the browser's speech recognition. In Chrome this sends the microphone audio to Google. Leave them off if your school requires fully local processing.
 - Video streams are processed in-browser, composed on a canvas, recorded in memory via MediaRecorder, downloaded to disk.
 - No accounts, no analytics, no telemetry, no third-party calls.
 - The remote code for anyone who gets access to your computer is nothing, because there's nothing stored except UI preferences in `localStorage`.
@@ -413,7 +419,7 @@ python3 -m http.server 8000
 4. Pick your microphone
 5. Click a scene preset on the right (💻 Code, 🤖 Robot, etc.)
 6. Hit the big 🔴 **ENREGISTRER** button
-7. Use keys **1-6** to switch scenes, **L** for laser, **F** to freeze, **D** to draw
+7. Use keys **1-7** to switch scenes, **L** for laser, **F** to freeze, **D** to draw
 8. Click **⏹ Stop** — your tutorial downloads automatically
 
 ---
@@ -425,7 +431,8 @@ python3 -m http.server 8000
 | `R` | Start / Stop recording |
 | `P` | Pause / Resume |
 | `M` | Add a marker (creates a chapter) |
-| `1` – `6` | Switch to scene N |
+| `1` – `9` | Switch to scene N |
+| `0` | Back to the previous scene |
 | `L` | Toggle laser pointer |
 | `F` | Freeze / unfreeze screen |
 | `D` | Toggle whiteboard drawing mode |
@@ -450,7 +457,7 @@ python3 -m http.server 8000
 | File | Lines | Purpose |
 |---|---|---|
 | `index.html` | ~2,000 | UI shell: header, studio grid, toolbars, settings, help, rec bar, take panel |
-| `noorcast.js` | ~22,000 | All app logic: i18n (400+ keys × 3 langs), engine, recorder, 150+ singletons, 200+ features |
+| `noorcast.js` | ~26,000 | All app logic: i18n (400+ keys × 3 langs), engine, recorder, 150+ singletons, 200+ features |
 | `style.css` | ~5,200 | 8 themes, responsive layout, 50+ component groups |
 | `docs/guide.html` (+ `-fr`, `-ar`) | ~3,000 | Full user guide (31 chapters, trilingual) |
 | `docs/etsy-playbook.html` (+ `-fr`, `-ar`) | ~1,100 | Hollywood-style 60-sec recording playbook (trilingual) |
@@ -460,7 +467,7 @@ python3 -m http.server 8000
 
 No build step, no dependencies, no `node_modules`. Just open `index.html` or run `python3 -m http.server`.
 
-**Privacy:** Zero outbound network calls. All fonts self-hosted (WOFF2). All data stays on the local machine (100+ localStorage keys). No CDN, no analytics, no telemetry.
+**Privacy:** NoorCast itself makes no outbound network calls (optional speech features use the browser's own service, see Privacy above). All fonts self-hosted (WOFF2). All data stays on the local machine (100+ localStorage keys). No CDN, no analytics, no telemetry.
 
 ---
 
@@ -475,4 +482,4 @@ all NoorCast-specific logic live in `noorcast.js`.
 
 ## 📄 License
 
-MIT — see [LICENSE](./LICENSE).
+Commercial license — see [LICENSE](./LICENSE). Versions up to 19 April 2026 (commit e00adce) were released under MIT.

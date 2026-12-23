@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NoorCast — Complete User Guide v0.9.31</title>
+<title>NoorCast — Complete User Guide v0.10.15</title>
 <link rel="icon" href="../icon.svg">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Righteous&family=Orbitron:wght@500&family=Tajawal:wght@400;500;700&display=swap');
@@ -248,7 +248,7 @@
 <aside class="sidebar">
   <div class="logo">
     <span>NoorCast Guide</span>
-    <small>v0.9.31 &bull; 31 Chapters</small>
+    <small>v0.10.15 &bull; 31 Chapters</small>
   </div>
 
   <div class="nav-group">
@@ -347,7 +347,7 @@
 <div class="card">
   <h4>Key Facts</h4>
   <ul>
-    <li><strong>100% local</strong> &mdash; nothing leaves your computer. No cloud, no accounts, no tracking.</li>
+    <li><strong>Local</strong> &mdash; your videos never leave your computer. No cloud, no accounts, no tracking.</li>
     <li><strong>Zero install</strong> &mdash; just open a URL in Chrome or Edge. Works offline after first load.</li>
     <li><strong>Zero dependencies</strong> &mdash; no npm, no build step. One HTML + one JS + one CSS file.</li>
     <li><strong>200+ features</strong> &mdash; from basic recording to <a class="xref" href="#ch15">AI co-hosts</a> and <a class="xref" href="#ch9">instant replay</a>.</li>
@@ -1117,7 +1117,8 @@
   <li><strong>Rename</strong>: double-click label</li>
   <li><strong>Duplicate</strong>: hover → 📋 button</li>
   <li><strong>Delete</strong>: hover custom scene → ✕ button</li>
-  <li><strong>Random</strong>: <kbd>?</kbd> or 🎲 button</li>
+  <li><strong>Random</strong>: 🎲 button</li>
+  <li><strong>Previous scene</strong>: <kbd>0</kbd></li>
 </ul>
 
 <h3>7.4 Scene Transitions (6 types)</h3>
@@ -1916,7 +1917,8 @@ Piano / Sound Pad / SFX → Speakers + Recording stream
 
 <h3>Privacy</h3>
 <div class="card">
-  <p><strong>100% local.</strong> Nothing uploaded. No accounts. No analytics. No cookies. Zero network calls from JS (fonts self-hosted). Only exception: <a class="xref" href="#ch15">Live Captions</a> use browser's built-in speech service (may send audio to Google/Microsoft). All data in localStorage — clearable anytime via <a class="xref" href="#ch20">Settings</a> → Clear Cache.</p>
+  <p><strong>Your session is saved.</strong> Reloading (<kbd>F5</kbd>), closing or restarting the browser loses nothing: cameras, mic, layout, scenes, texts, emojis, drawing, tools and the last video come back. Only a screen share needs one click, because browsers require it. To start empty: Settings → Maintenance → 🧹 New session.</p>
+  <p><strong>Your videos stay on your computer.</strong> Nothing uploaded. No accounts. No analytics. No cookies. Zero network calls from JS (fonts self-hosted). Only exception: <a class="xref" href="#ch15">Live Captions</a> use browser's built-in speech service (may send audio to Google/Microsoft). All data in localStorage — clearable anytime via <a class="xref" href="#ch20">Settings</a> → Clear Cache.</p>
 </div>
 
 
@@ -1984,12 +1986,12 @@ Piano / Sound Pad / SFX → Speakers + Recording stream
 <h2 id="ch24"><span class="ch-num">24</span> Advanced Features Reference</h2>
 
 <h3>24.1 Timelapse Recording</h3>
-<p><strong>What.</strong> Speed up the entire recording by capturing fewer frames per second. A 1-hour build becomes a 6-minute timelapse at 10×.</p>
-<p><strong>Where.</strong> Settings → Enregistrement → Capture → <code>⏩ Timelapse</code> toggle + multiplier (×2 to ×20).</p>
-<p><strong>How it works.</strong> Canvas <code>captureStream</code> is called at <code>30 / multiplier</code> fps. The recorder still produces 30fps playback, but each captured frame represents <code>multiplier</code> seconds of real time. So a 1-minute soldering session at ×10 plays back as 6 seconds.</p>
+<p><strong>What.</strong> Speed up the entire recording. A 1-hour build becomes a 6-minute timelapse at 10×.</p>
+<p><strong>Where.</strong> Settings → Enregistrement → Capture → <code>⏩ Timelapse</code> toggle + multiplier (×2 to ×16).</p>
+<p><strong>How it works.</strong> The take is recorded normally. After Stop, NoorCast re-encodes it faster and downloads the sped-up file: a 1-minute soldering session at ×10 becomes 6 seconds (and takes about 6 seconds to process). The normal-speed original stays available from the Download button.</p>
 <p><strong>Use cases.</strong></p>
 <ul>
-  <li><strong>Building a project</strong> — assemble a robot, hand-write a long proof, soldering, painting → ×10 to ×20.</li>
+  <li><strong>Building a project</strong> — assemble a robot, hand-write a long proof, soldering, painting → ×10 to ×16.</li>
   <li><strong>Multi-step demos</strong> — show every step of a long process in a few seconds → ×4 to ×8.</li>
   <li><strong>"How long did this take?"</strong> — visualize lengthy work in a quick clip → ×6.</li>
 </ul>
@@ -2665,7 +2667,7 @@ Piano / Sound Pad / SFX → Speakers + Recording stream
   <tr><td>Auto-advance scene</td><td>5–600 s</td><td>Auto-switch to next scene every N seconds.</td></tr>
   <tr><td>Countdown timer duration</td><td>1–60 min</td><td>Length of the on-canvas countdown timer (More → Timer).</td></tr>
   <tr><td>Countdown before record</td><td>1–10 s</td><td>3-2-1-go countdown before recording starts.</td></tr>
-  <tr><td>Timelapse multiplier</td><td>×2 – ×20</td><td>Speed-up factor for time-lapse recording.</td></tr>
+  <tr><td>Timelapse multiplier</td><td>×2 – ×16</td><td>Speed-up factor for time-lapse recording.</td></tr>
   <tr><td>Time goal</td><td>0.5–60 min</td><td>Target recording length. Optional auto-stop when reached.</td></tr>
   <tr><td>Snap multiplier</td><td>1× – 8×</td><td>Snapshot resolution multiplier (sharper PNGs).</td></tr>
 </table>

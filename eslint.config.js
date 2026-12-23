@@ -7,7 +7,7 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",
-      globals: {
+      globals: { Worker: 'readonly', indexedDB: 'readonly',
         // Browser globals
         window: "readonly",
         document: "readonly",
@@ -81,7 +81,7 @@ export default [
       // Relax rules for this single-file app pattern
       "no-unused-vars": ["warn", {
         varsIgnorePattern: "^(APP_VERSION|BUILD_DATE|LANG|Engine|Recorder|Scenes|Templates|Laser|Freeze|Whiteboard|Teleprompter|Snapshot|Sensors|SoundBoard|Badges|Confetti|Ticker|Chapters|History|LayoutHistory|Zoom|Drag|Grid|SourceLabels|FpsCounter|Brand|Watermark|ServoGauge|SensorOverlay|Spotlight|CursorTrail|FocusMode|Tour|Clock|RecIndicator|AudioViz|RecElapsed|Letterbox|Vignette|SceneTimer|Timelapse|TimeGoal|Captions|MicMeter|MicCheck|MicrobitOverlay|SourceSkins|BgPatterns|InstantReplay|VoiceCommands|DailyChallenges|AutoThumbnail|PostTranscript|SmartSceneSwitcher|TutorialScore|AICohost|LessonGuide|RobotChoreo|MultiTakeDirector|QRShare|VisualCrop|CanvasFlair|UnlockGallery|ComboSystem|GhostReplay|CanvasPets|ExportFlyer|GlobalSearch|SceneThemes|VoiceFx|SpeedLines|XpBar|AchievementPopup|SoundPad|BgMusic|StickyNotes|Duck|SceneSaver|ScreenSaver|SceneIntro|AutoAdvance|Jingle|IntroOutro|Sfx|DebugHud|DailyTip|OnboardWizard|KeyBinds|LogoGallery|BrandPresets|SnapGrid|SettingsBundle|TextOverlay|SourceStylePopup|$|t|applyI18n|showToast|log|SensorGraph|safe|EventBus|debounce|silentGet|silentSet|silentSetJSON|silentGetJSON|silentRemove|SafeZone|StageStatus|WorkflowSteps|KidsMode|WhatsNew|Tour|AutoFrame|AutoChapters|ReelsTrim|RecordQuality|StageAspect|AICohost|SnapshotAnnotator|VolumeDuck|MicBoost|LiveCaptions|InstantReplay|SilenceTrim|UiFont|CustomAccent|CanvasBg|GhostReplay|SourcePulse|TextStamps|SceneTransition|ClockOverlay|CountdownTimer|RecIndicator|AudioViz|Reactions|SidebarResize|SettingsState|SceneAutoSave|MicrobitOverlay|Drag|Brand|GridOverlay|Trim|FACE_DETECTOR|ChapterList|Waveform|BadgeCard|SensorTimeline|SensorChart|TextStamps)",
-        argsIgnorePattern: "^(_|W$|H$|ctx$|ev$|e$|t$|i$|pet$|frozen$)",
+        argsIgnorePattern: "^(_|W$|H$|ctx$|ev$|e$|t$|i$|pet$|frozen$|engine$)",
         caughtErrorsIgnorePattern: "^(_|e|err|ex)$",
       }],
       "no-redeclare": "error",

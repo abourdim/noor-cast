@@ -103,8 +103,8 @@ const checks = [
   // ─── Misc — ensure no obvious regressions ─────────────────────────
   ['APP_VERSION present and on a known minor (0.9.x or 0.10.x)',
     /const APP_VERSION = '0\.(9|10|11|12)\.\d+'/.test(js)],
-  ['BUILD_DATE not stale (year 2026 still valid)',
-    /const BUILD_DATE = '2026-04-/.test(js)],
+  ['BUILD_DATE is a valid date',
+    /const BUILD_DATE = '20\d\d-\d\d-\d\d /.test(js)],
 ];
 
 console.log('── UX-arc invariants (v0.9.26 → v0.9.31) ──');

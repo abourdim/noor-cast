@@ -1,7 +1,7 @@
-/* NoorCast Service Worker v0.10.13
+/* NoorCast Service Worker v0.10.15
    Cache-first for app shell, network-first for fonts. */
 
-const CACHE_NAME = 'noorcast-v0_10_13';
+const CACHE_NAME = 'noorcast-v0_10_15';
 const APP_SHELL = [
   './',
   './index.html',
@@ -32,7 +32,7 @@ const APP_SHELL = [
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
+      .then(cache => cache.addAll(APP_SHELL.map(u => new Request(u, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -46,8 +46,16 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  // Cache-first for app shell (fonts are now self-hosted, no external requests)
+  if (e.request.method !== 'GET') return;
+  // v0.10.15: newest version first, cache when offline. (Cache-first meant every
+  // update needed two reloads before it showed up.)
   e.respondWith(
-    caches.match(e.request).then(cached => cached || fetch(e.request))
+    fetch(e.request, e.request.mode === 'navigate' ? undefined : { cache: 'no-cache' }).then(res => {
+      if (res.ok && res.type === 'basic') {
+        const copy = res.clone();
+        e.waitUntil(caches.open(CACHE_NAME).then(c => c.put(e.request, copy)));
+      }
+      return res;
+    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || Response.error()))
   );
 });

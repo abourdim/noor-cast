@@ -19,7 +19,7 @@
 
 import { chromium } from '@playwright/test';
 import { execSync } from 'child_process';
-import { mkdirSync, existsSync, copyFileSync, readdirSync } from 'fs';
+import { mkdirSync, existsSync, copyFileSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'fs';
 import { resolve, join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -29,6 +29,11 @@ const ROOT = resolve(__dirname, '..');
 const PKG = resolve(__dirname);
 const OUT = resolve(PKG, 'output');
 const ZIP_DIR = resolve(PKG, 'NoorCast-v0.10');
+
+// v0.10.14: start clean — `zip -r` adds to an existing archive, so files removed
+// from the project used to stay in the buyers' zip
+rmSync(ZIP_DIR, { recursive: true, force: true });
+rmSync(join(PKG, 'NoorCast-v0.10.zip'), { force: true });
 
 // Ensure output dirs
 mkdirSync(OUT, { recursive: true });
@@ -107,7 +112,7 @@ async function main() {
   await renderHTML(browser, 'sticker-sheet.html', join(OUT, 'sticker-sheet.png'));
 
   // 6. README Quick-Start (A4 portrait)
-  await renderHTML(browser, 'README-quickstart.html', join(OUT, 'README-quickstart.png'));
+  await renderHTML(browser, 'README-quickstart.html', join(OUT, 'README-quickstart.png'), { fullPage: true });  // 2 pages
 
   // 7. Etsy listing mockups (2000x1500 each)
   console.log('\n🖼️  Rendering Etsy listing mockups...\n');
@@ -171,7 +176,11 @@ async function main() {
   // they unzip — start.html lives in docs/ which they'd otherwise miss.
   const startHtml = join(ROOT, 'docs/start.html');
   if (existsSync(startHtml)) {
-    copyFileSync(startHtml, join(ZIP_DIR, 'OPEN-ME-FIRST.html'));
+    // It moves one level up, so its links must too (they were all broken)
+    const page = readFileSync(startHtml, 'utf8')
+      .replace(/href="(?!https?:|#|\.\.\/|mailto:)([^"]+)"/g, 'href="docs/$1"')
+      .replace(/href="\.\.\//g, 'href="');
+    writeFileSync(join(ZIP_DIR, 'OPEN-ME-FIRST.html'), page);
     console.log('  ✓ OPEN-ME-FIRST.html (top-level onboarding)');
   }
 
@@ -272,4 +281,4 @@ async function main() {
   console.log('');
 }
 
-main().catch(console.error);
+main().catch((e) => { console.error(e); process.exit(1); });

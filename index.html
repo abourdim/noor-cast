@@ -100,20 +100,20 @@
       <div class="card tc-mode-picker" id="tcModePicker" style="display:none">
         <div class="card-header">
           <div>
-            <div class="card-title"><span class="icon">👋</span> Who's using NoorCast today?</div>
-            <div class="card-subtitle">Switch any time from the header badge or Settings</div>
+            <div class="card-title"><span class="icon">👋</span> <span data-i18n="modeTitle">Qui utilise NoorCast aujourd’hui ?</span></div>
+            <div class="card-subtitle" data-i18n="modeSub">Tu peux changer à tout moment dans les Réglages</div>
           </div>
         </div>
         <div class="tc-tpl-grid" style="grid-template-columns:1fr 1fr;max-width:480px;margin:0 auto">
           <button class="tc-tpl-card" id="tcModeSimpleBtn">
             <div class="tc-tpl-card-icon">🧒</div>
-            <div class="tc-tpl-card-title">Kids</div>
-            <div class="tc-tpl-card-desc">Funny + geeky.<br>Big buttons, sound FX,<br>safe defaults.</div>
+            <div class="tc-tpl-card-title" data-i18n="modeKids">Enfant</div>
+            <div class="tc-tpl-card-desc" data-i18n="modeKidsD"></div>
           </button>
           <button class="tc-tpl-card" id="tcModeProBtn">
             <div class="tc-tpl-card-icon">🧑‍🏫</div>
-            <div class="tc-tpl-card-title">Teacher / Pro</div>
-            <div class="tc-tpl-card-desc">Every tool unlocked.<br>Pause, markers, sensors,<br>recording quality, more.</div>
+            <div class="tc-tpl-card-title" data-i18n="modeProf">Prof / Pro</div>
+            <div class="tc-tpl-card-desc" data-i18n="modeProfD"></div>
           </button>
         </div>
       </div>
@@ -243,7 +243,7 @@
                 <button class="tc-sfx-trigger" data-sfx="ding">🔔 <span data-i18n="sbDing">Ding</span></button><button class="tc-sfx-trigger" data-sfx="buzz">❌ <span data-i18n="sbBuzz">Buzz</span></button><button class="tc-sfx-trigger" data-sfx="clap">👏 <span data-i18n="sbClap">Clap</span></button><button class="tc-sfx-trigger" data-sfx="roll">🥁 <span data-i18n="sbRoll">Roll</span></button><button class="tc-sfx-trigger" data-sfx="whistle">🎵 <span data-i18n="sbWhistle">Whistle</span></button><button class="tc-sfx-trigger" data-sfx="whoosh">💨 <span data-i18n="sbWhoosh">Whoosh</span></button>
               </div>
               <button class="tc-tool-btn" id="tcFocusBtn" title="Focus (Shift+F)"><span class="tc-tool-icon">🔳</span><span class="tc-tool-label" data-i18n="focusMode">Focus</span><kbd>⇧F</kbd></button>
-              <button class="tc-tool-btn" id="tcRandomSceneBtn" title="Random (?)"><span class="tc-tool-icon">🎲</span><span class="tc-tool-label" data-i18n="randomScene">Random</span><kbd>?</kbd></button>
+              <button class="tc-tool-btn" id="tcRandomSceneBtn" title="Random scene"><span class="tc-tool-icon">🎲</span><span class="tc-tool-label" data-i18n="randomScene">Random</span><kbd>?</kbd></button>
               <button class="tc-tool-btn" id="tcColorPickerBtn" title="Color picker"><span class="tc-tool-icon">🎨</span><span class="tc-tool-label" data-i18n="colorPicker">Pick</span></button>
             </div>
             <div class="tc-mtp-group">
@@ -1056,6 +1056,7 @@
         <div class="tc-cheat-group">
           <div class="tc-cheat-group-title" data-i18n="cheatScenes">🎭 Scènes</div>
           <div class="tc-cheat-row"><kbd>1</kbd>-<kbd>9</kbd><span data-i18n="cheatScene">Changer de scène</span></div>
+          <div class="tc-cheat-row"><kbd>0</kbd><span data-i18n="sceneBack">↩ Scène précédente</span></div>
           <div class="tc-cheat-row"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd><span data-i18n="cheatSceneMove">Réordonner la scène active</span></div>
         </div>
         <div class="tc-cheat-group">
@@ -1769,6 +1770,7 @@
           <div class="sidebar-group" data-mode="pro">
             <label class="sidebar-label" data-i18n="setSecDanger">♻ Maintenance</label>
             <button id="tcResetBadgesBtn" class="tc-btn-full" style="margin-bottom:6px">🗑 <span data-i18n="resetBadges">Réinitialiser les badges</span></button>
+            <button id="tcNewSessionBtn" class="tc-btn-full">🧹 <span data-i18n="wsNew">Nouvelle session (vider la scène)</span></button>
             <button id="tcClearCacheBtn" class="tc-btn-full tc-btn-danger">💥 <span data-i18n="clearCache">Vider le cache complet</span></button>
             <button id="tcRebindBtn" class="tc-btn-full" style="margin-top:6px">⌨ <span data-i18n="rebindBtn">Raccourcis clavier…</span></button>
             <button id="tcExportBundleBtn" class="tc-btn-full" style="margin-top:6px">📦 <span data-i18n="bundleExport">Exporter la session</span></button>
@@ -1836,7 +1838,7 @@
               <label class="toggle-ctrl" title="Wait for the first audible word before recording starts. Skips the dead air at the top of a take."><input type="checkbox" id="tcSkipIntro" class="checkbox-ctrl" /><span data-i18n="skipIntro">🎙 Skip silent intro (start on first word)</span></label>
             </div>
             <div class="sidebar-group"><label class="toggle-ctrl"><input type="checkbox" id="tcMirrorCam" class="checkbox-ctrl" /><span data-i18n="mirrorCam">🪞 Miroir webcam</span></label></div>
-            <div class="sidebar-group"><label class="toggle-ctrl"><input type="checkbox" id="tcTimelapseToggle" class="checkbox-ctrl" /><span data-i18n="timelapseLabel">⏩ Timelapse</span></label><div id="tcTimelapseOptions" style="display:none;margin-top:6px"><label class="sidebar-label">× <input type="number" id="tcTimelapseMult" min="2" max="20" step="1" value="4" class="sidebar-select" style="max-width:80px" /></label></div></div>
+            <div class="sidebar-group"><label class="toggle-ctrl"><input type="checkbox" id="tcTimelapseToggle" class="checkbox-ctrl" /><span data-i18n="timelapseLabel">⏩ Timelapse</span></label><div id="tcTimelapseOptions" style="display:none;margin-top:6px"><label class="sidebar-label">× <input type="number" id="tcTimelapseMult" min="2" max="16" step="1" value="4" class="sidebar-select" style="max-width:80px" /></label></div></div>
             <div class="sidebar-group"><label class="toggle-ctrl"><input type="checkbox" id="tcTimeGoalToggle" class="checkbox-ctrl" /><span data-i18n="timeGoalLabel">⏳ Objectif de durée</span></label><div id="tcTimeGoalOptions" style="display:none;margin-top:6px"><label class="sidebar-label" data-i18n="timeGoalMinutes">Minutes :</label><input type="number" id="tcTimeGoalMinutes" class="sidebar-select" min="0.5" max="60" step="0.5" value="5" /><label class="toggle-ctrl" style="margin-top:6px"><input type="checkbox" id="tcTimeGoalAutoStop" class="checkbox-ctrl" /><span data-i18n="timeGoalAutoStop">Arrêt automatique</span></label></div></div>
             <div class="sidebar-group"><label class="sidebar-label" data-i18n="outputFormat">🎞 Format de sortie</label><select id="tcFormatSelect" class="sidebar-select"><option value="auto" data-i18n="formatAuto">Auto (MP4 si possible)</option><option value="mp4" data-i18n="formatMp4">MP4</option><option value="webm" data-i18n="formatWebm">WebM</option></select></div>
             <!-- v0.7.234: recording quality picker (bitrate + fps) -->

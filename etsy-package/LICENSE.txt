@@ -1,8 +1,8 @@
 NoorCast — Commercial License Agreement
 ========================================
 
-Version: 1.0
-Effective Date: April 2026
+Version: 1.1
+Effective Date: December 2026
 Licensor: Workshop DIY (workshop-diy.org)
 
 1. GRANT OF LICENSE
@@ -50,9 +50,15 @@ Licensor: Workshop DIY (workshop-diy.org)
 
 7. PRIVACY
 
-   NoorCast runs 100% locally in your browser. No data is collected, transmitted,
-   or stored on external servers. All recordings, settings, and data remain on
-   your device.
+   NoorCast has no accounts, analytics or tracking, and the licensor receives
+   no data from it. Recordings and settings stay on your device and are never
+   uploaded by NoorCast.
+
+   Exception: the optional Live Captions, Voice Commands, Smart Scene Switcher
+   and Transcript features, all off by default, use the speech recognition
+   service of your web browser. Depending on the browser, microphone audio may
+   be sent to the browser's provider (for example Google for Chrome) under
+   that provider's terms.
 
 8. PRINTABLE MATERIALS
 
