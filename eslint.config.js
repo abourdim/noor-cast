@@ -7,7 +7,7 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",
-      globals: { Worker: 'readonly', indexedDB: 'readonly',
+      globals: { Worker: 'readonly', indexedDB: 'readonly', Option: 'readonly', IDBKeyRange: 'readonly', AbortSignal: 'readonly',
         // Browser globals
         window: "readonly",
         document: "readonly",

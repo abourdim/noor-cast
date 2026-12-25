@@ -6226,3 +6226,16 @@ body.tc-focus .tc-stage {
 .tc-qr-hint { font-size: .8rem; opacity: .75; margin: 10px 0 14px; }
 .tc-qr-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .tc-qr-actions button:disabled { opacity: .4; cursor: not-allowed; }
+/* v0.10.17 */
+.tc-src-cam-select { grid-column: 1 / -1; min-width: 0; width: 100%; background: rgba(0,0,0,.4); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font-size: .72rem; font-family: inherit; cursor: pointer; }
+.tc-two-tabs { position: fixed; top: 0; left: 0; right: 0; z-index: 99980; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; padding: 10px 16px; background: #fbbf24; color: #111; font-weight: 600; font-size: .9rem; }
+.tc-two-tabs button { background: #111; color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font: inherit; cursor: pointer; }
+/* Narrow sidebar: name on its own line, buttons below it, nothing cut off */
+.tc-src-list li.tc-src-row { align-items: stretch; }
+.tc-src-row-top { flex-wrap: wrap; }
+.tc-src-list li .tc-src-row-top .tc-src-name { flex: 1 1 55%; min-width: 0; }
+.tc-src-row-top .tc-src-icon-btn, .tc-src-row-top .tc-src-icon-btn.tc-src-remove { flex: 1 0 auto; padding: 4px 5px; }
+.tc-src-row-bot { grid-template-columns: 1fr auto; }
+.tc-src-row-bot .tc-src-title-input { grid-column: 1 / -1; }
+.tc-src-row-bot .tc-src-filter-select { min-width: 0; width: 100%; }
+body:has(.tc-two-tabs) { padding-top: 56px; }

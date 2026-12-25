@@ -355,6 +355,9 @@ One-click canvas presets: Cinema, Retro Gaming, Sci-fi Lab, Islamic, News Studio
 - **WebM** (VP9 + Opus) via `MediaRecorder`
 - **3-2-1 countdown** before recording (toggleable)
 - **Nothing is lost on F5**: cameras, mic, layout, scenes, texts, emojis, drawing, tools and the last video come back after a reload or restart (a screen share needs one click)
+- **Move a session**: Settings → Export session saves the whole stage (pictures and drawing included) to a file; open it in another browser or on another PC
+- **Double-click a source** to fill the whole frame, again to go back
+- **Swap a camera** from the source list; its place, shape and style stay
 - **Real QR codes** for any link: share window, badge card, or placed in the video
 - **Crash recovery**: if the browser or computer crashes mid-recording, the next launch offers the video back
 - Keeps recording while another tab or window is in front, keeps the screen awake, and warns before you close the tab

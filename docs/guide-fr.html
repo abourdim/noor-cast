@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NoorCast — Guide Utilisateur Complet v0.10.15</title>
+<title>NoorCast — Guide Utilisateur Complet v0.10.18</title>
 <link rel="icon" href="../icon.svg">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Righteous&family=Orbitron:wght@500&family=Tajawal:wght@400;500;700&display=swap');
@@ -248,7 +248,7 @@
 <aside class="sidebar">
   <div class="logo">
     <span>Guide NoorCast</span>
-    <small>v0.10.15 &bull; 31 Chapitres</small>
+    <small>v0.10.18 &bull; 31 Chapitres</small>
   </div>
 
   <div class="nav-group">
@@ -1825,7 +1825,7 @@
 
 <h3>24.6 Session Export & Import</h3>
 <ul>
-  <li><strong>📦 Export Session</strong> — <a class="xref" href="#ch20">Settings</a> → Maintenance. Downloads a JSON file with all <code>tc-*</code> localStorage keys.</li>
+  <li><strong>📦 Export Session</strong> — <a class="xref" href="#ch20">Settings</a> → Maintenance. Downloads a JSON file with your settings and the whole stage (pictures and drawing included, videos not).</li>
   <li><strong>📥 Import Settings</strong> — upload a previously exported JSON. Replaces all settings. Page reloads.</li>
 </ul>
 <p>Use this to back up your setup, transfer settings to another computer, or share your configuration with colleagues.</p>
@@ -1947,7 +1947,7 @@
   <tr><td>First-launch wizard</td><td>Mode picker + template picker on first visit. Gated by tc-onboarded.</td></tr>
   <tr><td>Screensaver idle</td><td>90s no input: drifting emoji + "press any key". Basculez in Settings.</td></tr>
   <tr><td>Badge card generation</td><td>After recording: 1200x630 PNG with stats, badges, branding.</td></tr>
-  <tr><td>Session bundle export</td><td>Settings: Export downloads JSON with all tc-* keys.</td></tr>
+  <tr><td>Session bundle export</td><td>Settings: Export downloads JSON with the settings and the whole stage: sources, texts, emojis, pictures, drawing, snapshots (no video).</td></tr>
   <tr><td>Settings import</td><td>Settings: Import uploads JSON, restores all settings, reloads page.</td></tr>
   <tr><td>News ticker customize</td><td>Settings: one message per line. Empty = default 10 tips.</td></tr>
   <tr><td>Confetti celebration</td><td>Auto-bursts on: finish, badge, level up, challenge, combo, score 80+.</td></tr>
@@ -2382,7 +2382,7 @@
   <dt>🗑 Réinitialiser badges</dt><dd>Efface tous les badges pour les regagner. XP / niveau intacts.</dd>
   <dt>💥 Vider le cache</dt><dd>Efface <em>tout</em> ce que NoorCast a sauvé dans ce navigateur. Demande confirmation.</dd>
   <dt>⌨ Raccourcis clavier</dt><dd>Ouvre le modal de rebind. Clique une touche pour en capturer une nouvelle.</dd>
-  <dt>📦 Exporter la session</dt><dd>Télécharge un JSON de tous les réglages, scènes, historique, badges — pour backup ou changement de machine.</dd>
+  <dt>📦 Exporter la session</dt><dd>Télécharge un JSON de toute la scène (sources, textes, emojis, images, dessin) et de tous les réglages, scènes, historique, badges — pour backup ou changement de machine.</dd>
   <dt>📥 Importer la session</dt><dd>Inverse de l'export.</dd>
   <dt>📥 Exporter les paramètres</dt><dd>Réglages seulement (plus petit, pas d'historique).</dd>
   <dt>🔧 Diagnostics</dt><dd>Déplie pour voir navigateur, audio, GPU, support MediaRecorder — à coller dans les rapports de bug.</dd>

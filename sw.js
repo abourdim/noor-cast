@@ -1,7 +1,7 @@
-/* NoorCast Service Worker v0.10.15
+/* NoorCast Service Worker v0.10.18
    Cache-first for app shell, network-first for fonts. */
 
-const CACHE_NAME = 'noorcast-v0_10_15';
+const CACHE_NAME = 'noorcast-v0_10_18';
 const APP_SHELL = [
   './',
   './index.html',

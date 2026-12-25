@@ -16,10 +16,10 @@
      8. Onboarding + wiring
    ═══════════════════════════════════════════════════════════════════ */
 
-const APP_VERSION = '0.10.15';
+const APP_VERSION = '0.10.18';
 // v0.7.19: build timestamp shown in Settings > Général > Maintenance.
 // Bump by hand on each release — there's no build step.
-const BUILD_DATE = '2026-12-23 21:30';
+const BUILD_DATE = '2026-12-24 18:45';
 const $ = (id) => document.getElementById(id);
 
 /* v0.7.180: shared helpers — use in new code to replace 284 empty catches
@@ -170,6 +170,10 @@ const LANG = {
     wsFull: "⚠ Espace du navigateur plein : la dernière vidéo ne survivra pas à un rechargement",
     wsConfirm: "Vider la scène ? Sources, textes, dessin et dernière vidéo seront effacés. Tes réglages, scènes et logo sont conservés.",
     wsNew: "Nouvelle session (vider la scène)",
+    wsTwoTabs: "⚠ NoorCast est déjà ouvert dans un autre onglet. Cet onglet n’est pas sauvegardé.",
+    wsHere: "Continuer ici",
+    wsStop: "Arrête d’abord l’enregistrement",
+    swapCam: "Changer de caméra (garde la place et le style)",
     qrTitle: "📱 Partager",
     qrLink: "Lien à partager (vidéo, leçon, site…)",
     qrHint: "Les élèves scannent ce code pour ouvrir le lien.",
@@ -300,7 +304,7 @@ const LANG = {
     btConnected: '📡 micro:bit connecté !',
     btError: '❌ Connexion micro:bit échouée',
     permissionDenied: '🔒 Permission refusée. Autorise la caméra dans les réglages du navigateur.',
-    needCamSelected: '⚠️ Choisis une caméra dans la liste d\'abord',
+    askCam: '🔓 Afficher mes caméras', askMic: '🔓 Afficher mes micros', noCam: 'Aucune caméra trouvée', noMic: 'Aucun micro trouvé', camBusy: '⚠️ Caméra ou micro déjà utilisé par une autre application (Teams, Zoom…)', pickCam: '🎥 Choisis ta caméra dans la liste',
     recorderError: '✗ Erreur d\'enregistrement (voir le journal)',
     recEmpty: '⚠️ Fichier vide — l\'encodeur n\'a rien produit. Ouvre le journal 📜 pour le détail.',
     recNoStream: '✗ Pas de flux vidéo — relance la page',
@@ -334,6 +338,9 @@ const LANG = {
     toggleBlur: '🌫 Flou arrière-plan',
     removeSource: '✕ Retirer',
     ctxHide: 'Cacher / afficher',
+    ctxFull: 'Plein cadre / taille d\'avant',
+    fullOn: '⛶ Plein cadre — double-clique pour revenir',
+    fullOff: '↙ Taille d\'avant',
     ctxPin: 'Épingler / détacher',
     ctxDup: 'Dupliquer',
     ctxShape: 'Forme ▸',
@@ -580,12 +587,12 @@ const LANG = {
     badgesReset: '🗑 Badges réinitialisés',
     cacheCleared: '💥 Cache vidé — rechargement…',
     confirmClearCache: 'Effacer TOUTES les données locales (badges, logo, préférences, ticker…) ? L\'app repartira comme neuve.',
-    bundleExport: 'Exporter la session',
+    bundleExport: 'Exporter la session (scène, images, réglages)',
     bundleImport: 'Importer une session',
     bundleExported: '📦 Session exportée',
     bundleImported: '📦 Session importée — rechargement…',
     bundleBadFormat: '❌ Format invalide',
-    bundleConfirm: 'Remplacer tes données locales par cette session ?',
+    bundleConfirm: 'Remplacer ta scène et tes réglages par cette session ? La dernière vidéo non téléchargée sera effacée.',
     exportSettings: 'Exporter les paramètres',
     importSettings: 'Importer les paramètres',
     settingsExported: '⚙️ Paramètres exportés',
@@ -953,6 +960,10 @@ const LANG = {
     wsFull: "⚠ Browser storage is full: the last video will not survive a reload",
     wsConfirm: "Clear the stage? Sources, texts, drawing and the last video will be erased. Your settings, scenes and logo are kept.",
     wsNew: "New session (clear the stage)",
+    wsTwoTabs: "⚠ NoorCast is already open in another tab. This tab is not saved.",
+    wsHere: "Continue here",
+    wsStop: "Stop the recording first",
+    swapCam: "Change camera (keeps its place and style)",
     qrTitle: "📱 Share",
     qrLink: "Link to share (video, lesson, website…)",
     qrHint: "Students scan this code to open the link.",
@@ -1080,7 +1091,7 @@ const LANG = {
     btConnected: '📡 micro:bit connected!',
     btError: '❌ micro:bit connection failed',
     permissionDenied: '🔒 Permission denied. Allow camera in browser settings.',
-    needCamSelected: '⚠️ Pick a camera from the list first',
+    askCam: '🔓 Show my cameras', askMic: '🔓 Show my microphones', noCam: 'No camera found', noMic: 'No microphone found', camBusy: '⚠️ Camera or mic already used by another app (Teams, Zoom…)', pickCam: '🎥 Pick your camera from the list',
     recorderError: '✗ Recording error (see the log)',
     recEmpty: '⚠️ Empty file — the encoder produced nothing. Open the log 📜 for details.',
     recNoStream: '✗ No video stream — reload the page',
@@ -1114,6 +1125,9 @@ const LANG = {
     toggleBlur: '🌫 Background blur',
     removeSource: '✕ Remove',
     ctxHide: 'Hide / show',
+    ctxFull: 'Fill the video / previous size',
+    fullOn: '⛶ Full frame — double-click to go back',
+    fullOff: '↙ Previous size',
     ctxPin: 'Pin / unpin',
     ctxDup: 'Duplicate',
     ctxShape: 'Shape ▸',
@@ -1360,12 +1374,12 @@ const LANG = {
     badgesReset: '🗑 Badges reset',
     cacheCleared: '💥 Cache cleared — reloading…',
     confirmClearCache: 'Erase ALL local data (badges, logo, preferences, ticker…)? The app will restart like a fresh install.',
-    bundleExport: 'Export session',
+    bundleExport: 'Export session (stage, pictures, settings)',
     bundleImport: 'Import session',
     bundleExported: '📦 Session exported',
     bundleImported: '📦 Session imported — reloading…',
     bundleBadFormat: '❌ Invalid format',
-    bundleConfirm: 'Replace your local data with this session?',
+    bundleConfirm: 'Replace your stage and settings with this session? The last video will be erased if you have not downloaded it.',
     exportSettings: 'Export settings',
     importSettings: 'Import settings',
     settingsExported: '⚙️ Settings exported',
@@ -1730,6 +1744,10 @@ const LANG = {
     wsFull: "⚠ ذاكرة المتصفح ممتلئة: لن يبقى آخر فيديو بعد إعادة التحميل",
     wsConfirm: "إفراغ المسرح؟ ستُحذف المصادر والنصوص والرسم وآخر فيديو. تبقى الإعدادات والمشاهد والشعار.",
     wsNew: "جلسة جديدة (إفراغ المسرح)",
+    wsTwoTabs: "⚠ NoorCast مفتوح في علامة تبويب أخرى. هذه العلامة لا تُحفظ.",
+    wsHere: "المتابعة هنا",
+    wsStop: "أوقف التسجيل أولاً",
+    swapCam: "تغيير الكاميرا (مع الحفاظ على المكان والشكل)",
     qrTitle: "📱 مشاركة",
     qrLink: "الرابط (فيديو، درس، موقع…)",
     qrHint: "يمسح التلاميذ هذا الرمز لفتح الرابط.",
@@ -1849,7 +1867,7 @@ const LANG = {
     promptTelePlaceholder: 'الصق النص هنا…', promptFreeText: 'النص المراد عرضه:',
     btConnected: '📡 micro:bit متصل!', btError: '❌ فشل الاتصال',
     permissionDenied: '🔒 تم رفض الإذن.',
-    needCamSelected: '⚠️ اختر كاميرا من القائمة أولاً',
+    askCam: '🔓 إظهار الكاميرات', askMic: '🔓 إظهار الميكروفونات', noCam: 'لم يتم العثور على كاميرا', noMic: 'لم يتم العثور على ميكروفون', camBusy: '⚠️ الكاميرا أو الميكروفون مستخدم في تطبيق آخر', pickCam: '🎥 اختر الكاميرا من القائمة',
     recorderError: '✗ خطأ في التسجيل (راجع السجل)',
     recEmpty: '⚠️ ملف فارغ — لم ينتج المُرمِّز شيئًا. افتح السجل 📜 للتفاصيل.',
     recNoStream: '✗ لا يوجد تدفق فيديو — أعد تحميل الصفحة',
@@ -1883,6 +1901,9 @@ const LANG = {
     toggleBlur: '🌫 تمويه الخلفية',
     removeSource: '✕ إزالة',
     ctxHide: 'إخفاء / عرض',
+    ctxFull: 'ملء الإطار / الحجم السابق',
+    fullOn: '⛶ ملء الإطار — انقر مرتين للرجوع',
+    fullOff: '↙ الحجم السابق',
     ctxPin: 'تثبيت / إلغاء',
     ctxDup: 'تكرار',
     ctxShape: 'الشكل ▸',
@@ -2129,12 +2150,12 @@ const LANG = {
     badgesReset: '🗑 تم إعادة تعيين الشارات',
     cacheCleared: '💥 تم مسح الذاكرة — إعادة تحميل…',
     confirmClearCache: 'حذف جميع البيانات المحلية (الشارات، الشعار، التفضيلات، الشريط…)؟ سيعيد التطبيق التشغيل كأنه مثبت حديثًا.',
-    bundleExport: 'تصدير الجلسة',
+    bundleExport: 'تصدير الجلسة (المسرح والصور والإعدادات)',
     bundleImport: 'استيراد جلسة',
     bundleExported: '📦 تم تصدير الجلسة',
     bundleImported: '📦 تم الاستيراد — إعادة تحميل…',
     bundleBadFormat: '❌ تنسيق غير صالح',
-    bundleConfirm: 'استبدال بياناتك المحلية بهذه الجلسة؟',
+    bundleConfirm: 'استبدال المسرح والإعدادات بهذه الجلسة؟ سيُحذف آخر فيديو إن لم تقم بتنزيله.',
     exportSettings: 'تصدير الإعدادات',
     importSettings: 'استيراد الإعدادات',
     settingsExported: '⚙️ تم تصدير الإعدادات',
@@ -5146,7 +5167,7 @@ const Engine = {
       }
       const src = {
         id: this.nextId++, type: 'cam', stream, video,
-        label: label || `Camera ${n + 1}`,
+        label: label || stream.getVideoTracks()[0].label || `Camera ${n + 1}`,
         x: pos.x, y: pos.y, w: pos.w, h: pos.h,
         shape: 'rect', visible: true, mirrored: $('tcMirrorCam') && $('tcMirrorCam').checked,
         opacity: 1, filter: 'none',
@@ -5172,7 +5193,7 @@ const Engine = {
       this.refreshDeviceList();
     } catch (e) {
       log(`✗ cam: ${e.message}`, 'error');
-      if (e.name === 'NotAllowedError') showToast(t('permissionDenied'), 3500);
+      this._deviceError(e);
     }
   },
 
@@ -5298,7 +5319,7 @@ const Engine = {
       MicCheck.start();
     } catch (e) {
       log(`✗ mic: ${e.message}`, 'error');
-      if (e.name === 'NotAllowedError') showToast(t('permissionDenied'), 3500);
+      this._deviceError(e);
     }
   },
 
@@ -5320,6 +5341,67 @@ const Engine = {
     } catch {}
   },
 
+  _deviceError(e) {
+    showToast(e.name === 'NotAllowedError' ? t('permissionDenied') : e.name === 'NotReadableError' ? t('camBusy') : `⚠️ ${e.message || e.name}`, 4500);
+  },
+
+  /* Another camera in the same box: place, shape, skin, title… stay */
+  async swapCamera(src, deviceId) {
+    try {
+      const { stream, video } = await this._openCam(deviceId);
+      if (!this.sources.includes(src)) { stream.getTracks().forEach(tr => tr.stop()); return; }
+      const old = src.stream, track = stream.getVideoTracks()[0];
+      const oldName = old?.getVideoTracks()[0]?.label || src.devLabel;
+      if (track.label && (src.label === oldName || /^Camera \d+$/.test(src.label))) src.label = track.label;
+      src.stream = stream; src.video = video; src._offline = false;
+      src.deviceId = deviceId; src.devLabel = track.label;
+      old?.getTracks().forEach(tr => tr.stop());
+      log(`🔄 ${src.label}`, 'success');
+    } catch (e) {
+      log(`✗ cam: ${e.message}`, 'error');
+      this._deviceError(e);
+    }
+    this.onSourcesChanged();
+  },
+
+  /* Asks for permission so the real names appear in the list.
+     Returns the id of the device the user allowed, or null. */
+  async askDevices(kind) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ [kind]: true });
+      const id = stream.getTracks()[0].getSettings().deviceId;
+      stream.getTracks().forEach(tr => tr.stop());
+      await this.refreshDeviceList();
+      return id;
+    } catch (e) {
+      log(`✗ ${kind}: ${e.message}`, 'error');
+      this._deviceError(e);
+      return null;
+    }
+  },
+
+  /* The "+ camera" button: adds the chosen camera. Without a choice it adds the
+     only camera, or the one allowed in the browser's permission window. */
+  async addChosenCamera() {
+    const sel = $('camSelect');
+    let opt = sel?.selectedOptions[0];
+    if (!opt?.value) {
+      const real = [...(sel?.options || [])].filter(o => o.value);
+      if (real.length > 1) { sel.focus(); showToast(t('pickCam'), 2600); return; }
+      opt = real[0];
+    }
+    if (opt?.value && opt.value !== 'ask') await this.addCamera(opt.value, opt.textContent);
+    else await this.addCamera();
+  },
+  async chooseMic(value) {
+    if (value === 'ask') {
+      value = await this.askDevices('audio');
+      $('micSelect').value = value || '';
+      if (!value) return;
+    }
+    await this.setMic(value);
+  },
+
   /* Refresh the camera and mic dropdowns.
      Labels are only populated after at least one getUserMedia permission
      has been granted, so we call this after addCamera / setMic succeeds. */
@@ -5328,35 +5410,32 @@ const Engine = {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const cams = devices.filter(d => d.kind === 'videoinput');
       const mics = devices.filter(d => d.kind === 'audioinput');
-      const camSel = $('camSelect'), micSel = $('micSelect');
-      if (camSel) {
-        const prev = camSel.value;
-        camSel.innerHTML = '';
-        const opt0 = document.createElement('option');
-        opt0.value = ''; opt0.textContent = t('selectCam');
-        camSel.appendChild(opt0);
-        cams.forEach(d => {
+      // Until the browser has permission it hides names AND ids. An entry without
+      // an id can't be opened, so show one entry that asks for permission instead.
+      const fill = (sel, list, choose, ask, none, word) => {
+        if (!sel) return;
+        const prev = sel.value;
+        const add = (value, text, key) => {
           const o = document.createElement('option');
-          o.value = d.deviceId;
-          o.textContent = d.label || `Camera ${d.deviceId.slice(0, 4) || 'default'}`;
-          camSel.appendChild(o);
-        });
-        if (prev) camSel.value = prev;
-      }
-      if (micSel) {
-        const prev = micSel.value;
-        micSel.innerHTML = '';
-        const opt0 = document.createElement('option');
-        opt0.value = ''; opt0.textContent = t('selectMic');
-        micSel.appendChild(opt0);
-        mics.forEach(d => {
-          const o = document.createElement('option');
-          o.value = d.deviceId;
-          o.textContent = d.label || `Mic ${d.deviceId.slice(0, 4) || 'default'}`;
-          micSel.appendChild(o);
-        });
-        if (prev) micSel.value = prev;
-      }
+          o.value = value; o.textContent = text;
+          if (key) o.dataset.i18n = key;
+          sel.appendChild(o);
+          return o;
+        };
+        sel.innerHTML = '';
+        add('', t(choose), choose);
+        if (!list.length) add('', t(none), none).disabled = true;
+        else if (!list.some(d => d.deviceId)) add('ask', t(ask), ask);
+        else list.forEach((d, i) => { if (d.deviceId) add(d.deviceId, d.label || `${word} ${i + 1}`); });
+        sel.value = prev;
+        if (sel.selectedIndex < 0) sel.value = '';
+      };
+      fill($('camSelect'), cams, 'selectCam', 'askCam', 'noCam', 'Camera');
+      fill($('micSelect'), mics, 'selectMic', 'askMic', 'noMic', 'Mic');
+      // The "change camera" menus of the active sources use the same list
+      const known = JSON.stringify(this._cams);
+      this._cams = cams.filter(d => d.deviceId).map((d, i) => ({ id: d.deviceId, label: d.label || `Camera ${i + 1}` }));
+      if (JSON.stringify(this._cams) !== known && this.sources.some(s => s.type === 'cam')) this.onSourcesChanged();
     } catch (e) {
       log(`enumerateDevices: ${e.message}`, 'error');
     }
@@ -5561,6 +5640,23 @@ const Engine = {
           shapeSel.title = t('sourceShape');
           shapeSel.addEventListener('change', (e) => { s.shape = e.target.value; });
           bot.appendChild(shapeSel);
+
+          const cams = this._cams || [];
+          if (s.type === 'cam' && cams.length > 1) {
+            const camSel = document.createElement('select');
+            camSel.className = 'tc-src-cam-select';
+            camSel.title = t('swapCam');
+            const now = s.stream?.getVideoTracks()[0]?.getSettings().deviceId || s.deviceId;
+            if (!cams.some(c => c.id === now)) camSel.appendChild(new Option(s.devLabel || '—', ''));
+            cams.forEach(c => camSel.appendChild(new Option(c.label, c.id, false, c.id === now)));
+            camSel.addEventListener('change', () => {
+              if (!camSel.value) return;
+              const id = camSel.value;
+              camSel.disabled = true;
+              this.swapCamera(s, id);
+            });
+            bot.appendChild(camSel);
+          }
 
           li.appendChild(bot);
         }
@@ -5782,8 +5878,14 @@ const Scenes = {
         const m = this._moved[prev.key] = {};
         Engine.sources.forEach(s => {
           if (s._autoPin) m[s.id] = { x: s.x, y: s.y, w: s.w, h: s.h, shape: s.shape, visible: s.visible };
+          // Full frame belongs to this scene only: the others get the normal look
+          if (s._autoPin && s.fullBack) {
+            Object.assign(m[s.id], { cornerRadius: s.cornerRadius, rotation: s.rotation, fullBack: s.fullBack });
+            s.cornerRadius = s.fullBack.cornerRadius; s.rotation = s.fullBack.rotation; s.shape = s.fullBack.shape;
+          }
         });
       }
+      Engine.sources.forEach(s => { if (!s.custom || s._autoPin) s.fullBack = null; });
       this._releaseAutoPins();
     }
     Engine.sources.forEach(s => {
@@ -9365,11 +9467,12 @@ const SafetyNet = {
     });
   },
   start() {
-    this._session = Date.now();
+    this._clear();
+    this._session = Date.now() + Math.random();   // two tabs may record at once
     this._n = 0;
     this._buf = [];
     this._off = false;
-    this._clear();
+    this._hold();
     clearInterval(this._timer);
     this._timer = setInterval(() => this._flush(), 1000);
     this._wake();
@@ -9379,10 +9482,11 @@ const SafetyNet = {
     if (!this._buf.length || this._off) return;
     const blob = new Blob(this._buf, { type: this._buf[0].type });
     this._buf = [];
-    const key = [this._session, this._n++];
+    const session = this._session;
+    const key = [session, this._n++];
     try {
       await this._tx('readwrite', st => st.put({ blob, at: Date.now() }, key));
-      if (this._session === 0) this._clear();       // take ended meanwhile
+      if (this._session !== session) this._clear(session);   // take ended meanwhile
     } catch (e) {
       this._off = true;                             // e.g. disk full: recording itself goes on
       this._clear();
@@ -9392,36 +9496,56 @@ const SafetyNet = {
   stop() {
     clearInterval(this._timer);
     this._timer = null;
-    this._session = 0;
     this._buf = [];
     this._clear();
+    this._session = 0;
+    this._release?.();
     try { this._lock?.release(); } catch {}
     this._lock = null;
   },
-  _clear() { return this._tx('readwrite', st => st.clear()).catch(() => {}); },
+  _clear(session = this._session) {
+    if (!session) return Promise.resolve();
+    return this._tx('readwrite', st => st.delete(IDBKeyRange.bound([session], [session, []]))).catch(() => {});
+  },
+  // Held while recording (also paused). It vanishes with the tab, so another tab
+  // can tell a recording in progress from an interrupted one.
+  _hold() {
+    this._release?.();
+    navigator.locks?.request('noorcast-rec-' + this._session, () => new Promise(r => { this._release = r; })).catch(() => {});
+  },
   async _wake() {
     try { this._lock = await navigator.wakeLock?.request('screen'); } catch {}
   },
   async recover() {
-    let parts;
-    try { parts = await this._tx('readonly', st => st.getAll()); } catch { return; }
-    const size = (parts || []).reduce((n, p) => n + p.blob.size, 0);
-    if (size < 20000) { this._clear(); return; }   // nothing playable
-    // Another NoorCast tab may be recording right now: leave its data alone
-    if (Date.now() - parts[parts.length - 1].at < 6000) return;
+    const groups = new Map();
+    let live = null;
+    try {
+      const keys = await this._tx('readonly', st => st.getAllKeys());
+      for (const k of keys) groups.set(k[0], []);
+      for (const id of groups.keys()) groups.set(id, await this._tx('readonly', st => st.getAll(IDBKeyRange.bound([id], [id, []]))));
+      if (navigator.locks) live = (await navigator.locks.query()).held.map(l => l.name);
+    } catch { return; }
+    for (const [id, parts] of groups) {
+      // Being recorded right now, here or in another tab: leave it alone
+      if (id === this._session || !parts.length) continue;
+      if (live ? live.includes('noorcast-rec-' + id) : Date.now() - parts[parts.length - 1].at < 6000) continue;
+      this._offer(parts);
+      this._clear(id);
+    }
+  },
+  _offer(parts) {
+    if (parts.reduce((n, p) => n + p.blob.size, 0) < 20000) return;   // nothing playable
     const blob = new Blob(parts.map(p => p.blob), { type: parts[0].blob.type });
     const secs = Math.max(2, Math.round((parts[parts.length - 1].at - parts[0].at) / 1000) + 1);
     const min = `~${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-    if (confirm(t('recoverAsk').replace('{min}', min).replace('{mb}', (blob.size / 1048576).toFixed(1)))) {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `noorcast-recovered.${Recorder.extForMime(blob.type)}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      showToast(t('recoverDone'), 4000);
-    }
-    this._clear();
+    if (!confirm(t('recoverAsk').replace('{min}', min).replace('{mb}', (blob.size / 1048576).toFixed(1)))) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `noorcast-recovered.${Recorder.extForMime(blob.type)}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    showToast(t('recoverDone'), 4000);
   },
   setup() {
     document.addEventListener('visibilitychange', () => {
@@ -9478,7 +9602,48 @@ const Workspace = {
     try { await this._tx('readwrite', s => s.put(val, key)); return true; }
     catch (e) { log(`session save (${key}): ${e && e.message}`, 'warn'); return false; }
   },
-  del(key) { return this._tx('readwrite', s => s.delete(key)).catch(() => {}); },
+  del(key) { return this._off ? Promise.resolve() : this._tx('readwrite', s => s.delete(key)).catch(() => {}); },
+
+  // ── One tab at a time ──
+  // Two tabs would overwrite each other's session. The first one holds a lock;
+  // a second one works, but saves nothing until "Continue here" is clicked.
+  _claim(steal) {
+    if (!navigator.locks) return Promise.resolve(true);
+    return new Promise(resolve => {
+      let mine = false;
+      // Wait a little: after F5 the previous page may still hold it
+      const opt = steal ? { steal: true } : { signal: AbortSignal.timeout(1500) };
+      navigator.locks.request('noorcast-session', opt, () => { mine = true; resolve(true); return new Promise(() => {}); })
+        .catch(() => { if (mine) this._lost(); else resolve(false); });
+    });
+  },
+  async _lost() {
+    if (this._off) return;
+    await this.flush();
+    this._off = this._second = true;
+    this._tabBar();
+  },
+  _tabBar() {
+    if (document.querySelector('.tc-two-tabs')) return;
+    const bar = document.createElement('div');
+    bar.className = 'tc-two-tabs';
+    bar.setAttribute('role', 'alert');
+    const txt = document.createElement('span');
+    txt.dataset.i18n = 'wsTwoTabs';
+    txt.textContent = t('wsTwoTabs');
+    const b = document.createElement('button');
+    b.dataset.i18n = 'wsHere';
+    b.textContent = t('wsHere');
+    b.addEventListener('click', async () => {
+      if (Recorder.state !== 'idle') { showToast(t('wsStop'), 2500); return; }
+      b.disabled = true;
+      await this._claim(true);                       // the other tab saves, then lets go
+      await new Promise(r => setTimeout(r, 1200));
+      location.reload();
+    });
+    bar.append(txt, b);
+    document.body.appendChild(bar);
+  },
 
   // ── Save ──
   _plain(src) {
@@ -9526,6 +9691,12 @@ const Workspace = {
     if (silentSet(this.KEY, json)) this._last = json;
     else if (!this._warned) { this._warned = true; showToast('⚠ ' + t('storageFull'), 5000); }
   },
+  // Everything on disk now, even if a save is already running
+  async flush() {
+    this.save();
+    while (this._busy) await new Promise(r => setTimeout(r, 40));
+    await this._saveBlobs();
+  },
   async _saveBlobs() {
     if (this._off || !this._ready || this._busy) return;
     this._busy = true;
@@ -9568,6 +9739,15 @@ const Workspace = {
 
   // ── Restore ──
   async setup() {
+    // Sound can only start after a click or key press
+    const wake = () => { Engine.audioCtx?.resume?.().catch(() => {}); };
+    document.addEventListener('pointerdown', wake, { once: true });
+    document.addEventListener('keydown', wake, { once: true });
+    if (!await this._claim()) {
+      this._off = this._second = true;
+      this._tabBar();
+      return;
+    }
     const st = silentGetJSON(this.KEY);
     try { if (st && st.v === 1) await this._restore(st); }
     catch (e) { log('session restore: ' + e.message, 'error'); }
@@ -9579,10 +9759,6 @@ const Workspace = {
     navigator.mediaDevices?.addEventListener?.('devicechange', () => {
       Engine.sources.filter(s => s.type === 'cam' && s._offline).forEach(s => this.reconnect(s, true));
     });
-    // Sound can only start after a click or key press
-    const wake = () => { Engine.audioCtx?.resume?.().catch(() => {}); };
-    document.addEventListener('pointerdown', wake, { once: true });
-    document.addEventListener('keydown', wake, { once: true });
   },
   async _restore(st) {
     showToast._mute = true;
@@ -9647,6 +9823,12 @@ const Workspace = {
     const cams = Engine.sources.filter(s => s.type === 'cam');
     this._pendingMic = mic || null;
     this._connecting = (async () => {
+      // Session opened at another address or on another PC: ids differ there, and
+      // names (needed to find the same cameras) are hidden until permission is given
+      const known = await navigator.mediaDevices.enumerateDevices();
+      const hidden = kind => known.some(d => d.kind === kind) && !known.some(d => d.kind === kind && d.deviceId);
+      if (cams.length && hidden('videoinput')) await Engine.askDevices('video');
+      if (mic && hidden('audioinput')) await Engine.askDevices('audio');
       for (const s of cams) await this._connectCam(s);
       if (mic) { await Engine.setMic(await this._device(mic, 'audioinput')); if ($('micSelect')) $('micSelect').value = Engine.sources.find(s => s.type === 'mic')?.stream.getAudioTracks()[0].getSettings().deviceId || ''; }
       await Engine.refreshDeviceList();
@@ -11590,6 +11772,7 @@ const Drag = {
   SNAP_RADIUS: 60,
   CORNER_RADIUS: 36,
   GRID_PX: 48,  // canvas pixels between grid anchors when Alt is held during drag
+  _presses: [null, null],   // sources hit by the last two presses
   THRESHOLD_PX: 6,  // v0.7.45 hotfix: canvas px of mouse movement before drag engages
   stage: null,
 
@@ -11597,6 +11780,9 @@ const Drag = {
     this.stage = $('tcStage');
     if (!this.stage) return;
     this.stage.addEventListener('mousedown', (e) => this._onDown(e));
+    this.stage.addEventListener('dblclick', (e) => {
+      if (e.target.tagName === 'CANVAS' || e.target === this.stage) this._doublePress();
+    });
     window.addEventListener('mousemove', (e) => this._onMove(e));
     window.addEventListener('mouseup', (e) => this._onUp(e));
     // v0.7.103: hover source to reveal the layer/z-index badge.
@@ -11685,6 +11871,14 @@ const Drag = {
       if (!me) return;
       e.preventDefault();
       this._onDown(me);
+      // Double tap (touch screens send no dblclick here)
+      const last = this._tap;
+      this._tap = { t: Date.now(), x: me.clientX, y: me.clientY };
+      if (last && this._tap.t - last.t < 350 && Math.hypot(me.clientX - last.x, me.clientY - last.y) < 30) {
+        this._tap = null;
+        this.state = null;
+        this._doublePress();
+      }
     }, { passive: false });
     window.addEventListener('touchmove', (e) => {
       if (!this.state) return;
@@ -11710,6 +11904,7 @@ const Drag = {
         e.preventDefault();
         this.selectedSourceId = hit.ref.id;
         if (typeof SourceContextMenu !== 'undefined') {
+          LayerBadge.hide(); SourceHud.hide();   // they covered the menu
           SourceContextMenu.show(e.clientX, e.clientY, hit.ref);
         }
       }
@@ -11833,6 +12028,7 @@ const Drag = {
   _onDown(e) {
     if (e.button !== 0) return;
     // v0.7.121: color picker intercepts the click before any drag/select logic
+    this._presses = [this._presses[1], null];
     if (ColorPicker.active && ColorPicker.pick(e)) return;
     if (Whiteboard.on) return;
     const [mx, my] = this._stageToCanvas(e);
@@ -11907,6 +12103,7 @@ const Drag = {
       return;
     }
     const { kind, ref } = hit;
+    if (kind === 'source' && !e.shiftKey) this._presses[1] = ref.id;
     // Mark text selection for the visible selection rectangle
     if (kind === 'text') TextOverlays.selectedId = ref.id;
     else TextOverlays.selectedId = null;
@@ -12222,6 +12419,55 @@ const Drag = {
         AutoZoom.onUp(ux, uy);
       } catch {}
     }
+  },
+
+  // ── Double-click: fill the whole frame, again: back to the previous place ──
+  _isFull(s) {
+    // Seen from outside: a source turned by 90° has its width and height swapped
+    const side = Math.abs(Math.sin(s.rotation || 0)) > 0.99;
+    const w = side ? s.h : s.w, h = side ? s.w : s.h;
+    const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+    return cx - w / 2 < 2 && cy - h / 2 < 2 && cx + w / 2 > Engine.width - 2 && cy + h / 2 > Engine.height - 2;
+  },
+  toggleFull(s) {
+    if (!s || s.type === 'mic') return;
+    if (s.locked) { showToast('🔒 ' + t('sourceLocked'), 1400); return; }
+    LayoutHistory.captureBefore();
+    const W = Engine.width, H = Engine.height, full = this._isFull(s);
+    if (full) {
+      // No previous size known (a scene placed it full): 60 %, centered
+      Object.assign(s, s.fullBack || { x: W * 0.2, y: H * 0.2, w: W * 0.6, h: H * 0.6 });
+      s.fullBack = null;
+    } else {
+      s.fullBack = { x: s.x, y: s.y, w: s.w, h: s.h, shape: s.shape, cornerRadius: s.cornerRadius || 0, rotation: s.rotation || 0, fit: s.fit };
+      // Keep quarter turns (a camera hung upside down), drop small tilts
+      const q = Math.PI / 2, turns = Math.round((s.rotation || 0) / q);
+      const right = Math.abs((s.rotation || 0) - turns * q) < 0.02;
+      s.rotation = right ? turns * q : 0;
+      const side = right && turns % 2 !== 0;
+      let w = side ? H : W, h = side ? W : H;
+      if (s.type === 'image' && s.img) {               // cover without distortion
+        const a = (s.img.naturalWidth * (1 - (s.cropLeft || 0) - (s.cropRight || 0))) / (s.img.naturalHeight * (1 - (s.cropTop || 0) - (s.cropBottom || 0)));
+        if (a > w / h) w = h * a; else h = w / a;
+      }
+      Object.assign(s, { x: (W - w) / 2, y: (H - h) / 2, w, h, cornerRadius: 0, fit: undefined });
+      if (s.type !== 'shape') s.shape = 'rect';
+    }
+    if (!s.custom) s._autoPin = true;
+    s.custom = true;
+    if (AutoZoom.enabled) { Zoom.target = 1; clearTimeout(AutoZoom._timer); AutoZoom._active = false; }
+    Engine.onSourcesChanged();
+    LayoutHistory.capture();
+    SceneAutoSave.trigger();
+    showToast(t(full ? 'fullOff' : 'fullOn'), 1600);
+  },
+  // Both presses must have landed on the same source: a double press on ✕
+  // removes a source and must not enlarge the one behind it
+  _doublePress() {
+    const [a, b] = this._presses;
+    this._presses = [null, null];
+    if (a == null || a !== b || Whiteboard.on || ColorPicker.active) return;
+    this.toggleFull(Engine.sources.find(s => s.id === a));
   },
 
   /* Pin/unpin + reset (source-only controls, unchanged from v0.4.0) */
@@ -13516,6 +13762,7 @@ const PreviewZoom = {
     // Double-click to reset
     this._stage.addEventListener('dblclick', (e) => {
       if (this.scale === 1) return;
+      if (Drag._hitTest(...Drag._stageToCanvas(e))) return;   // on a source: full frame
       e.preventDefault();
       e.stopPropagation();
       this.reset();
@@ -15589,6 +15836,12 @@ const SourceContextMenu = {
     this.el.addEventListener('mousedown', (e) => e.stopPropagation());
     this.el.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    this.el.querySelector('[data-action="full"]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      Drag.toggleFull(getSrc());
+      this.hide();
+    });
+
     this.el.querySelector('[data-action="hide"]')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const s = getSrc(); if (!s) return;
@@ -16354,6 +16607,7 @@ const LayoutHistory = {
       cropTop: s.cropTop || 0, cropBottom: s.cropBottom || 0,
       cropLeft: s.cropLeft || 0, cropRight: s.cropRight || 0,
       rotation: s.rotation || 0,
+      cornerRadius: s.cornerRadius || 0, fullBack: s.fullBack || null,
       badgeText: s.badgeText || '',
       badgeColor: s.badgeColor || '#e74c3c',
     }));
@@ -16417,6 +16671,7 @@ const LayoutHistory = {
       s.cropLeft = entry.cropLeft || 0;
       s.cropRight = entry.cropRight || 0;
       s.rotation = entry.rotation || 0;
+      s.cornerRadius = entry.cornerRadius || 0; s.fullBack = entry.fullBack || null;
       s.badgeText = entry.badgeText || '';
       s.badgeColor = entry.badgeColor || '#e74c3c';
     });
@@ -18528,17 +18783,52 @@ const SettingsIO = {
 /* v0.7.44: portable session bundle. Exports everything a teacher
    would want to re-import on another machine — badges, history,
    preferences, brand logo, tutorial text presets, scene order.
-   Streams, video blobs, and recording chunks are NOT included;
-   this is a "my NoorCast setup" backup, not a "my recordings"
-   archive. */
+   v0.10.17: also the whole stage (sources, texts, emojis, pictures, drawing,
+   snapshots), so a session can move to another browser, address or computer.
+   Recorded videos are NOT included. */
 const SessionBundle = {
-  export() {
+  FILES: /^(draw|snaps|img:\d+)$/,
+  _toText(blob) {
+    return new Promise((res, rej) => {
+      const f = new FileReader();
+      f.onload = () => res(f.result);
+      f.onerror = () => rej(f.error);
+      f.readAsDataURL(blob);
+    });
+  },
+  async _toBlob(text) {
+    if (typeof text !== 'string' || !text.startsWith('data:')) throw new Error('bad file');
+    return (await fetch(text)).blob();
+  },
+  async _files() {
+    await Workspace.flush();
+    const out = {};
+    for (const k of await Workspace._tx('readonly', s => s.getAllKeys())) {
+      if (!this.FILES.test(k)) continue;
+      const v = await Workspace.get(k);
+      if (k === 'snaps') out[k] = await Promise.all(v.map(async e => ({ ...e, blob: await this._toText(e.blob) })));
+      else if (v) out[k] = await this._toText(v);
+    }
+    return out;
+  },
+  async _putFiles(files) {
+    const ready = [];
+    for (const [k, v] of Object.entries(files)) {
+      if (!this.FILES.test(k)) continue;
+      ready.push([k, k === 'snaps' ? await Promise.all(v.map(async e => ({ ...e, blob: await this._toBlob(e.blob) }))) : await this._toBlob(v)]);
+    }
+    await Workspace._tx('readwrite', s => { s.clear(); ready.forEach(([k, v]) => s.put(v, k)); });
+  },
+  async export() {
+    let files = {};
+    try { files = await this._files(); } catch (e) { log('bundle files: ' + e.message, 'warn'); }
     const bundle = {
       v: 1,                           // bundle schema version
       app: APP_VERSION,
       built: BUILD_DATE,
       exportedAt: new Date().toISOString(),
       settings: {},
+      files,
       badges: [...(Badges.unlocked || [])],
       badgesScenesUsed: [...(Badges.scenesUsed || [])],
       history: (History.entries || []).slice(),
@@ -18579,7 +18869,7 @@ const SessionBundle = {
 
   import(file) {
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const bundle = JSON.parse(reader.result);
         if (!bundle || typeof bundle !== 'object' || bundle.v !== 1) {
@@ -18587,6 +18877,10 @@ const SessionBundle = {
           return;
         }
         if (!confirm(t('bundleConfirm') || 'Remplacer tes données locales par cette session ?')) return;
+        Workspace._off = true;
+        // Files made before v0.10.17 hold no pictures: leave the stage as it is
+        if (bundle.files) await this._putFiles(bundle.files);
+        else if (bundle.settings) delete bundle.settings['tc-workspace'];
         // Replay all tc-* settings
         if (bundle.settings) {
           try {
@@ -18595,10 +18889,10 @@ const SessionBundle = {
             });
           } catch {}
         }
-        Workspace._off = true;
         showToast(t('bundleImported') || '📦 Session importée — rechargement…', 1800);
         setTimeout(() => location.reload(), 900);
       } catch (e) {
+        Workspace._off = !!Workspace._second;
         showToast(t('bundleBadFormat') || '❌ Format invalide', 2500);
         log('bundle import error: ' + e.message, 'error');
       }
@@ -20412,12 +20706,11 @@ const KidsMode = {
     };
     wrap.appendChild(make('📺', t('sourceScreen'), trTour('Capture a window or your whole desktop'), () => $('srcScreenBtn')?.click()));
     wrap.appendChild(make('🎥', t('sourceCam'), trTour('Webcam, phone, or any USB cam'), () => {
-      const sel = $('camSelect');
-      if (sel && sel.value) $('srcCamBtn')?.click();
-      else { sel?.focus(); showToast('🎥 ' + trTour('Pick a camera in the list first'), 2400); }
+      $('srcCamBtn')?.click();
     }));
     wrap.appendChild(make('🎤', t('sourceMic'), trTour('Add your voice'), () => {
       const sel = $('micSelect');
+      if (sel?.querySelector('option[value="ask"]')) { Engine.chooseMic('ask'); return; }
       sel?.focus();
       showToast('🎤 ' + trTour('Pick a mic in the list — your voice is added automatically'), 2800);
     }));
@@ -24538,15 +24831,19 @@ function wireEvents() {
 
   // Sources
   $('srcScreenBtn').addEventListener('click', () => Engine.addScreen());
-  $('srcCamBtn').addEventListener('click', () => {
-    const sel = $('camSelect');
-    if (!sel || sel.selectedIndex < 0) { showToast(t('needCamSelected'), 2200); return; }
-    const deviceId = sel.value;
-    if (!deviceId) { showToast(t('needCamSelected'), 2200); return; }
-    const label = sel.options[sel.selectedIndex].textContent;
-    Engine.addCamera(deviceId, label);
+  $('srcCamBtn').addEventListener('click', () => Engine.addChosenCamera());
+  $('camSelect').addEventListener('change', async (e) => {
+    if (e.target.value !== 'ask') return;
+    const id = await Engine.askDevices('video');
+    e.target.value = id || '';
+    if (id && e.target.options.length > 2) showToast(t('pickCam'), 2600);
   });
-  $('micSelect').addEventListener('change', (e) => Engine.setMic(e.target.value));
+  $('micSelect').addEventListener('change', (e) => Engine.chooseMic(e.target.value));
+  // Keep both lists current: device plugged in or out, permission given or removed
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => Engine.refreshDeviceList());
+  ['camera', 'microphone'].forEach(name => {
+    navigator.permissions?.query({ name }).then(st => st.addEventListener('change', () => Engine.refreshDeviceList())).catch(() => {});
+  });
   Sensors._loadOverlayPos();
   $('btConnectBtn').addEventListener('click', () => Sensors.connect());
   $('btDisconnectBtn')?.addEventListener('click', async () => {

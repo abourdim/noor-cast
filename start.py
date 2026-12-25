@@ -30,6 +30,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         ".woff2": "font/woff2",
     }
 
+    def end_headers(self):
+        # Without this Chrome reuses old files after an update, even on F5.
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
 
 def already_running(port: int) -> bool:
     """True if NoorCast is already served on this port."""

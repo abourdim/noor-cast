@@ -3,6 +3,44 @@
 All notable changes to **NoorCast** are documented here. This project follows
 [Keep a Changelog](https://keepachangelog.com/) and [Semantic Versioning](https://semver.org/).
 
+## v0.10.18 — 2026-12-24 (double-click = full frame)
+
+### Added
+- Double-click (or double-tap) a source to fill the whole frame; again puts it
+  back with its size, shape and corners. Also in the right-click menu. Works
+  with undo, F5 and per scene. Screen shares are shown whole, never cropped.
+
+### Fixed
+- Double-clicking a source no longer resets the preview zoom (empty area does).
+- The hover info box covered the right-click menu.
+
+## v0.10.17 — 2026-12-24 (two tabs, session file, camera swap)
+
+### Added
+- **Change camera** menu on each camera source: place, shape, skin and title stay.
+- **Export session** now holds the whole stage: sources, texts, emojis, pictures,
+  drawing, snapshots. Import it in another browser, address or computer.
+
+### Fixed
+- Two open tabs overwrote each other's session. The second one now says so and
+  saves nothing until "Continue here" is clicked.
+- Another tab could take a paused recording for a crashed one and delete its
+  safety copy. Each recording now has its own copy.
+- Reopening within 6 s of a crash did not offer the video back.
+- Source list: name, title box and ✕ were cut off in a narrow sidebar.
+
+## v0.10.16 — 2026-12-23 (first camera)
+
+### Fixed
+- **A camera could not be added before the browser had permission**: the list
+  showed "Camera default", an entry without an id, and "+" refused it. Now "+"
+  asks for permission and adds the camera, or "Show my cameras" lists the real
+  names. Same for the microphone.
+- Lists update when a device is plugged in or a permission changes.
+- Clear message when permission is refused or another app uses the camera.
+- An update now shows after one reload. Chrome kept reusing the old files, even
+  after F5 (file links now carry the version; the server asks Chrome to check).
+
 ## v0.10.15 — 2026-12-23 (your session survives F5)
 
 ### Added

@@ -750,4 +750,4 @@ design. Full chapter in **guide.html → Chapter 31**.
 
 ---
 
-*NoorCast v0.10.15 — A professional tool for teachers who code with robots*
+*NoorCast v0.10.18 — A professional tool for teachers who code with robots*

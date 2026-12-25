@@ -19,7 +19,7 @@
   <meta name="theme-color" content="#071407" />
 
   <!-- v0.7.159: self-hosted fonts (previously Google Fonts CDN) -->
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=0.10.18" />
 
   <!-- v0.9.11: FOUC guard — read tc-mode synchronously and apply the kids
        class to <html> BEFORE first paint, so Pro-only buttons don't flash
@@ -738,6 +738,7 @@
               <!-- v0.7.35: right-click context menu on a selected source. Plain
                    position:fixed panel — teacher-only, never drawn on canvas. -->
               <div class="tc-src-ctxmenu" id="tcSrcCtxMenu" style="display:none">
+                <button data-action="full"><span class="tc-ctx-icon">⛶</span><span data-i18n="ctxFull">Plein cadre / taille d'avant</span></button>
                 <button data-action="hide"><span class="tc-ctx-icon">👁</span><span data-i18n="ctxHide">Cacher / afficher</span></button>
                 <button data-action="pin"><span class="tc-ctx-icon">📌</span><span data-i18n="ctxPin">Épingler / détacher</span></button>
                 <button data-action="lock"><span class="tc-ctx-icon">🔒</span><span data-i18n="ctxLock">Verrouiller / déverrouiller</span></button>
@@ -1773,7 +1774,7 @@
             <button id="tcNewSessionBtn" class="tc-btn-full">🧹 <span data-i18n="wsNew">Nouvelle session (vider la scène)</span></button>
             <button id="tcClearCacheBtn" class="tc-btn-full tc-btn-danger">💥 <span data-i18n="clearCache">Vider le cache complet</span></button>
             <button id="tcRebindBtn" class="tc-btn-full" style="margin-top:6px">⌨ <span data-i18n="rebindBtn">Raccourcis clavier…</span></button>
-            <button id="tcExportBundleBtn" class="tc-btn-full" style="margin-top:6px">📦 <span data-i18n="bundleExport">Exporter la session</span></button>
+            <button id="tcExportBundleBtn" class="tc-btn-full" style="margin-top:6px">📦 <span data-i18n="bundleExport">Exporter la session (scène, images, réglages)</span></button>
             <label class="tc-btn-full" for="tcImportBundleInput" style="margin-top:6px; display: flex; align-items: center; justify-content: center; cursor: pointer;">📥 <span data-i18n="bundleImport">Importer une session</span></label>
             <input type="file" id="tcImportBundleInput" accept="application/json" style="display:none" />
             <button id="tcExportSettingsBtn" class="tc-btn-full" style="margin-top:6px">📥 <span data-i18n="exportSettings">Exporter les paramètres</span></button>
@@ -2463,11 +2464,12 @@ basic.forever(() => {
     </div>
   </div>
 
-  <script src="noorcast.js"></script>
+  <script src="noorcast.js?v=0.10.18"></script>
   <!-- v0.7.158: PWA service worker registration -->
   <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').then(reg => {
+      reg.update().catch(() => {});   // look for a new version on every load
       // v0.7.178: detect SW updates and notify user
       reg.addEventListener('updatefound', () => {
         const nw = reg.installing;
